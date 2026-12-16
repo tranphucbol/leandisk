@@ -75,6 +75,8 @@ function audit(t) {
   cr(c.action.focus, S.sheet, 3, "focus ring on sheet");
   cr(c.action.focus, S.frame, 3, "focus ring on frame");
   for (const k of ["neutral", "negative", "warning"]) cr(c.pill[k + "Ink"], c.pill[k + "Bg"], 4.5, `pill.${k}Ink on pill.${k}Bg`);
+  // The warning ink also marks the unreadable-folders hint and its icon outside a pill.
+  for (const s of ["sheet", "frame", "raised"]) cr(c.pill.warningInk, S[s], 4.5, `pill.warningInk on surface.${s}`);
   cr(c.capacity.used, c.capacity.track, 3, "capacity.used on capacity.track");
   need(dE(c.capacity.basket, c.capacity.used) >= 0.08, `capacity.basket too close to capacity.used (ΔE ${dE(c.capacity.basket, c.capacity.used).toFixed(3)})`);
   const B = c.chart.branches, d = t.chartMix.depth;

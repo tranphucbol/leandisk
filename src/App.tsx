@@ -438,7 +438,7 @@ export default function App() {
   /* ---------- deleting ---------- */
 
   const remove = useCallback(
-    (mode: LastRun["mode"], items: Item[]) => {
+    (mode: LastRun["mode"], items: Item[], retry = false) => {
       if (!items.length || busy) return;
       const before = scanVolume?.available ?? null;
       setBusy(true);
@@ -452,8 +452,18 @@ export default function App() {
           const failed = items
             .filter((b) => errors.has(b.id))
             .map((item) => ({ item, error: errors.get(item.id) ?? "" }));
-          setLastRun({ mode, items, done: items.filter((b) => gone.has(b.id)), failed, freed: report.freed, before });
-          setBasket(new Map(failed.map(({ item }) => [item.id, item])));
+          const done = items.filter((b) => gone.has(b.id));
+          setLastRun((prev) =>
+            retry && prev
+              ? {
+                  ...prev,
+                  done: [...prev.done, ...done],
+                  failed: [...prev.failed.filter((f) => !items.some((b) => b.id === f.item.id)), ...failed],
+                  freed: prev.freed + report.freed,
+                }
+              : { mode, items, done, failed, freed: report.freed, before },
+          );
+          setBasket((prev) => new Map([...prev].filter(([id]) => !gone.has(id))));
           setDrawer("done");
           setConfirming(false);
           setSel(null);
@@ -507,10 +517,10 @@ export default function App() {
     if (cmd && k === "[") return (stop(), goBack());
     if (cmd && k === "]") return (stop(), goFwd());
     if (cmd && k === "ArrowUp") return (stop(), up());
-    if (cmd && k === "Backspace" && target) return (stop(), toggle(target));
-    if (cmd && k === "o" && target) return (stop(), run(openPath(target.path)));
-    if (cmd && e.shiftKey && k.toLowerCase() === "r" && target) return (stop(), run(reveal(target.path)));
-    if (cmd && e.altKey && (k === "c" || k === "ç") && target)
+    if (cmd && !typing && k === "Backspace" && target) return (stop(), toggle(target));
+    if (cmd && !typing && k === "o" && target) return (stop(), run(openPath(target.path)));
+    if (cmd && !typing && e.shiftKey && k.toLowerCase() === "r" && target) return (stop(), run(reveal(target.path)));
+    if (cmd && !typing && e.altKey && (k === "c" || k === "ç") && target)
       return (stop(), run(navigator.clipboard.writeText(target.path)));
     if (typing || cmd) return;
     if (k === "Backspace") return (stop(), up());
@@ -599,7 +609,7 @@ export default function App() {
           {crumbs}
           <Head
             title={`“${q}”`}
-            size={rows.reduce((s, r) => s + r.size, 0)}
+            size={results && results.total === rows.length ? rows.reduce((s, r) => s + r.size, 0) : undefined}
             sub={
               results
                 ? results.total > 0
@@ -822,7 +832,7 @@ export default function App() {
           volume={scanVolume}
           busy={busy}
           home={home}
-          onRetry={(item) => remove(lastRun.mode, [item])}
+          onRetry={(item) => remove(lastRun.mode, [item], true)}
           onReveal={(path) => run(reveal(path))}
           onOpenTrash={() => run(openPath(`${home}/.Trash`))}
           onClose={() => {

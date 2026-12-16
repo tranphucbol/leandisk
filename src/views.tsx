@@ -23,7 +23,7 @@ function pointer(ctx: Ctx, item: Item) {
 export function AddCell({ ctx, item, short }: { ctx: Ctx; item: Item; short?: boolean }) {
   if (ctx.locked(item.path))
     return (
-      <span className="lock" title="Part of macOS">
+      <span className="lock" title="Part of macOS" role="img" aria-label="Part of macOS">
         <Icon name="lock" size={14} />
         {short ? null : "macOS"}
       </span>
@@ -52,6 +52,22 @@ const RINGS = 4;
 const R0 = 92;
 const RW = 42;
 const W = 548;
+/** At the narrowest window the chart gives way so the side list keeps this much (docs/design-system.md, Shell). */
+const SIDE_MIN = 300;
+/** Percent: a non-empty item never draws as nothing. */
+export const MIN_BAR = 0.6;
+/** Characters that fit inside the sunburst's centre circle. */
+const CENTRE_NAME_MAX = 18;
+const CENTRE_UP_MAX = 16;
+const SHARE_NAME_MAX = 14;
+/** Rows in the sunburst's side list; the scan root shows one fewer to leave room for the note under the header. */
+const KIDS_MAX = 9;
+/** The kid row's bar starts after the dot and stops before the row actions. */
+const KID_BAR_INSET = 36;
+const LIST_INDENT = 18;
+/** A treemap cell smaller than this shows no label. */
+const LABEL_MIN_W = 64;
+const LABEL_MIN_H = 34;
 const MIN_SPAN = 0.004;
 
 function arcPath(a0: number, a1: number, r0: number, r1: number): string {
@@ -69,7 +85,7 @@ function trim(s: string, n: number) {
 
 function Sunburst({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; parent: string | null }) {
   const [ref, box] = useBox<HTMLDivElement>();
-  const size = Math.max(0, Math.min(W, box.h));
+  const size = Math.max(0, Math.min(W, box.h, box.w));
   const arcs: ReactNode[] = [];
   const walk = (n: VNode, a0: number, a1: number, ring: number) => {
     if (n.size <= 0) return;
@@ -100,11 +116,11 @@ function Sunburst({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; parent: string
         arcs.push(<path key={`r${n.id}`} className="arc" d={arcPath(a, a + span, r0, r0 + RW)} fill="url(#hatch)" />);
     }
   };
-  walk(tree, -0, Math.PI * 2, 1);
+  walk(tree, 0, Math.PI * 2, 1);
   const [v, u] = sizeParts(tree.size);
   const c = W / 2;
   return (
-    <div className="chart-col" ref={ref} style={{ width: W, alignSelf: "stretch" }}>
+    <div className="chart-col" ref={ref} style={{ flex: `0 1 ${W}px`, minWidth: 0, alignSelf: "stretch" }}>
       <svg width={size} height={size} viewBox={`0 0 ${W} ${W}`} role="img" aria-label={`Sunburst of ${tree.name}`}>
         <defs>
           <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse">
@@ -123,19 +139,16 @@ function Sunburst({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; parent: string
           {parent ? <title>Up to {parent}</title> : null}
         </circle>
         <g pointerEvents="none" textAnchor="middle">
-          <text x={c} y={c - 14} fontSize="13" fontWeight="600" fill="var(--text)">
-            {trim(tree.name, 18)}
+          <text x={c} y={c - 14} className="sb-name">
+            {trim(tree.name, CENTRE_NAME_MAX)}
           </text>
-          <text x={c} y={c + 12} fontSize="22" fill="var(--text)">
+          <text x={c} y={c + 12} className="sb-size">
             {v}
-            <tspan fontSize="13" fill="var(--muted)">
-              {" "}
-              {u}
-            </tspan>
+            <tspan className="sb-unit"> {u}</tspan>
           </text>
           {parent ? (
-            <text x={c} y={c + 34} fontSize="12" fill="var(--muted)">
-              Up to {trim(parent, 16)}
+            <text x={c} y={c + 34} className="sb-up">
+              Up to {trim(parent, CENTRE_UP_MAX)}
             </text>
           ) : null}
         </g>
@@ -173,7 +186,10 @@ function Kids({ ctx, tree, max }: { ctx: Ctx; tree: VNode; max: number }) {
               ctx.menu(item, at(e));
             }}
           >
-            <i className="fill" style={{ width: `calc((100% - 36px) * ${k.size / big})`, background: colour }} />
+            <i
+              className="fill"
+              style={{ width: `calc((100% - ${KID_BAR_INSET}px) * ${k.size / big})`, background: colour }}
+            />
             <span className="dot" style={{ background: colour }} />
             <span className="nm">{k.name}</span>
             <span className="sz">
@@ -213,7 +229,10 @@ function Kids({ ctx, tree, max }: { ctx: Ctx; tree: VNode; max: number }) {
       })}
       {smallCount > 0 ? (
         <div className="kid" role="listitem">
-          <i className="fill" style={{ width: `calc((100% - 36px) * ${smallSize / big})`, ...hatchStyle(ctx.pal) }} />
+          <i
+            className="fill"
+            style={{ width: `calc((100% - ${KID_BAR_INSET}px) * ${smallSize / big})`, ...hatchStyle(ctx.pal) }}
+          />
           <span className="dot" style={hatchStyle(ctx.pal)} />
           <span className="nm u">{plural(smallCount, "smaller item")}</span>
           <span className="sz">
@@ -246,7 +265,7 @@ function SelCard({ ctx, sel, parent }: { ctx: Ctx; sel: Item; parent: VNode }) {
           <b className="num">{sel.kind === "dir" ? formatCount(sel.files) : "—"}</b>
         </div>
         <div>
-          Share of {trim(parent.name, 14)}
+          Share of {trim(parent.name, SHARE_NAME_MAX)}
           <b className="num">{share < 0.1 ? "<0.1" : share.toFixed(share < 10 ? 1 : 0)}%</b>
         </div>
       </div>
@@ -278,12 +297,12 @@ export function SunburstView({ ctx, tree, info }: { ctx: Ctx; tree: VNode; info:
   return (
     <div className="body">
       <Sunburst ctx={ctx} tree={tree} parent={parent} />
-      <div className="side-col">
+      <div className="side-col" style={{ minWidth: SIDE_MIN }}>
         <div className="panel-h">
           <h2>Inside {tree.name}</h2>
           <span className="r">{plural(kids, "item")}</span>
         </div>
-        <Kids ctx={ctx} tree={tree} max={parent ? 9 : 8} />
+        <Kids ctx={ctx} tree={tree} max={parent ? KIDS_MAX : KIDS_MAX - 1} />
         {ctx.sel ? <SelCard ctx={ctx} sel={ctx.sel} parent={tree} /> : null}
       </div>
     </div>
@@ -304,7 +323,6 @@ const GROUP_MIN_W = 90;
 const GROUP_MIN_H = 60;
 const GROUP_DEPTH = 3;
 const HEADER_H = 21;
-const MIN_BAR = 0.6; // percent: a non-empty item never draws as nothing
 
 export function TreemapView({ ctx, tree }: { ctx: Ctx; tree: VNode }) {
   const [ref, box] = useBox<HTMLDivElement>();
@@ -318,7 +336,7 @@ export function TreemapView({ ctx, tree }: { ctx: Ctx; tree: VNode }) {
       if ("smaller" in it) {
         cells.push(
           <div key={`r${n.id}`} className="leaf" style={{ ...pos, ...hatchStyle(pal), color: inkOn(pal.small, pal) }}>
-            {r.w > 64 && r.h > 34 ? (
+            {r.w > LABEL_MIN_W && r.h > LABEL_MIN_H ? (
               <>
                 <div className="l">{plural(it.count, "smaller item")}</div>
                 <div className="s">
@@ -362,7 +380,7 @@ export function TreemapView({ ctx, tree }: { ctx: Ctx; tree: VNode }) {
             onClick={() => (zoomable ? ctx.zoom(it.id) : ctx.select(item))}
             {...pointer(ctx, item)}
           >
-            {r.w > 64 && r.h > 34 ? (
+            {r.w > LABEL_MIN_W && r.h > LABEL_MIN_H ? (
               <>
                 <div className="l">{it.name}</div>
                 <div className="s">
@@ -409,13 +427,17 @@ export function ListView({
     <div className="body col">
       <div className="tbl" role="treegrid" aria-label={`Contents of ${tree.name}`}>
         <div className="tr hd cols-list" role="row">
-          <span>Name</span>
-          <span className="r">Size ▾</span>
-          <span />
-          <span className="r">Files</span>
-          <span />
+          <span role="columnheader">Name</span>
+          <span role="columnheader" className="r">
+            Size ▾
+          </span>
+          <span role="columnheader" aria-label="Share" />
+          <span role="columnheader" className="r">
+            Files
+          </span>
+          <span role="columnheader" aria-label="Basket" />
         </div>
-        <div className="rows">
+        <div className="rows" role="rowgroup">
           {rows.map(({ node: n, depth, open }) => {
             const item = toItem(n);
             const colour = ctx.hues ? colourOf(n, tree, ctx.hues, ctx.pal) : ctx.pal.none;
@@ -434,7 +456,7 @@ export function ListView({
                   ctx.menu(item, at(e));
                 }}
               >
-                <span className="nmc" style={{ paddingLeft: depth * 18 }}>
+                <span role="gridcell" className="nmc" style={{ paddingLeft: depth * LIST_INDENT }}>
                   {canOpen ? (
                     <button
                       className={open ? "chev open" : "chev"}
@@ -452,10 +474,10 @@ export function ListView({
                   <Icon name={n.kind === "dir" ? "folder" : "file"} />
                   <span className="t">{n.name}</span>
                 </span>
-                <span className="r">
+                <span role="gridcell" className="r">
                   <Size bytes={n.size} />
                 </span>
-                <span>
+                <span role="gridcell">
                   <i
                     className="bar"
                     style={{
@@ -464,28 +486,34 @@ export function ListView({
                     }}
                   />
                 </span>
-                <span className="r num u">{n.kind === "dir" ? formatCount(n.files) : "—"}</span>
-                <AddCell ctx={ctx} item={item} />
+                <span role="gridcell" className="r num u">
+                  {n.kind === "dir" ? formatCount(n.files) : "—"}
+                </span>
+                <span role="gridcell" className="cell-end">
+                  <AddCell ctx={ctx} item={item} />
+                </span>
               </div>
             );
           })}
           {tree.rest && tree.rest.count > 0 ? (
             <div className="tr cols-list" role="row">
-              <span className="nmc">
+              <span role="gridcell" className="nmc">
                 <span className="chev" />
                 <span className="t u">{plural(tree.rest.count, "smaller item")}</span>
               </span>
-              <span className="r">
+              <span role="gridcell" className="r">
                 <Size bytes={tree.rest.size} />
               </span>
-              <span>
+              <span role="gridcell">
                 <i
                   className="bar"
                   style={{ width: `${Math.max((tree.rest.size / big) * 100, MIN_BAR)}%`, ...hatchStyle(ctx.pal) }}
                 />
               </span>
-              <span className="r num u">{formatCount(tree.rest.count)}</span>
-              <span />
+              <span role="gridcell" className="r num u">
+                {formatCount(tree.rest.count)}
+              </span>
+              <span role="gridcell" />
             </div>
           ) : null}
         </div>

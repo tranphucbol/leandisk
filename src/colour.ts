@@ -137,10 +137,14 @@ export function colourOf(n: VNode, root: VNode, hues: Hues, pal: Palette): strin
 }
 
 /** The header tint of a treemap group: its hue pushed toward the sheet. */
+/** How far a treemap group header is mixed toward the sheet, so its children stay the stronger colour. */
+const GROUP_TINT_TOP = 0.72;
+const GROUP_TINT_NESTED = 0.82;
+
 export function groupTint(n: VNode, root: VNode, hues: Hues, pal: Palette, depth: number): string {
   if (hues.containers.has(n.id)) return pal.container;
   let x: VNode | null = n;
   while (x && !hues.owner.has(x.id) && x.id !== root.id) x = x.parent;
   const base = (x && hues.owner.get(x.id)) ?? pal.none;
-  return mix(base, pal.sheet, depth === 1 ? 0.72 : 0.82);
+  return mix(base, pal.sheet, depth === 1 ? GROUP_TINT_TOP : GROUP_TINT_NESTED);
 }

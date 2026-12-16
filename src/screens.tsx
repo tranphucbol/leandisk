@@ -5,6 +5,9 @@ import { clock, formatCount, plural, sizeText } from "./format";
 import { Head } from "./chrome";
 import { tilde } from "./tree";
 import { Icon, Size, TailPath, placeIcon } from "./ui";
+import { MIN_BAR } from "./views";
+
+const ELAPSED_TICK_MS = 1000;
 
 // "/" is the sealed system snapshot and always mounts read-only; the files a user can delete live
 // on its writable Data volume, reached through firmlinks, so the startup disk is not read-only.
@@ -62,7 +65,7 @@ export function Start(props: {
           );
         })}
       </div>
-      <h2 className="sec-h" style={{ marginTop: 32 }}>
+      <h2 className="sec-h" style={{ marginTop: "var(--s8)" }}>
         Folders
       </h2>
       <div className="places">
@@ -87,7 +90,7 @@ export function Start(props: {
         </button>
       </div>
       {props.fda !== "granted" ? (
-        <div className="notice" style={{ marginTop: 28 }}>
+        <div className="notice" style={{ marginTop: "var(--s6)" }}>
           <Icon name="info" size={14} />
           <p>Without Full Disk Access, macOS keeps Mail, Messages, Safari and some Library folders out of the scan.</p>
           <button className="btn sm" onClick={props.onOpenFda}>
@@ -115,7 +118,7 @@ export function Scanning(props: {
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
     return () => clearInterval(t);
   }, []);
   const p = props.progress;
@@ -150,7 +153,7 @@ export function Scanning(props: {
           aria-label="Scan progress"
           aria-valuenow={share === null ? undefined : Math.round(share * 100)}
         >
-          <i style={share === null ? undefined : { width: `${share * 100}%` }} />
+          <i style={share === null ? undefined : { transform: `scaleX(${share})` }} />
         </div>
         <TailPath className="cur" path={p?.current ?? ""} />
         <div className="stats">
@@ -190,7 +193,7 @@ export function Scanning(props: {
                 <i
                   className="b"
                   style={{
-                    width: `${Math.max((t.bytes / biggest) * 100, 0.6)}%`,
+                    transform: `scaleX(${Math.max(t.bytes / biggest, MIN_BAR / 100)})`,
                     background: props.pal.hues[i] ?? props.pal.none,
                   }}
                 />

@@ -27,14 +27,14 @@ by `design/tools/themes.mjs`. The mockup in `design/mockup.html` is the referenc
 The face is the system face (`--font`, San Francisco on macOS). No web fonts: the window is native
 and ships no font files.
 
-| Token          | Size | Use it for                                                                    | Not for                            |
-| -------------- | ---- | ----------------------------------------------------------------------------- | ---------------------------------- |
-| `--fs-title`   | 22px | The `h1`: the folder you are in, the screen's name                            | Anything repeated per row          |
-| `--fs-figure`  | 28px | The one number that answers the screen: free space, basket total, files found | A second number on the same screen |
-| `--fs-section` | 15px | Panel and drawer headings                                                     | Row names                          |
-| `--fs-body`    | 13px | Rows, buttons, menus, fields, tabs                                            |                                    |
-| `--fs-small`   | 12px | Table headers, paths, meta under a name, tooltip detail                       | Anything a user must act on alone  |
-| `--fs-tiny`    | 11px | Sidebar group labels, shortcut hints, pills                                   | Running text; nothing is smaller   |
+| Token          | Size | Use it for                                                                                | Not for                            |
+| -------------- | ---- | ----------------------------------------------------------------------------------------- | ---------------------------------- |
+| `--fs-title`   | 22px | The `h1`: the folder you are in, the screen's name; the four live counters while scanning | Anything repeated per row          |
+| `--fs-figure`  | 28px | The one number that answers the screen: free space, basket total, files found             | A second number on the same screen |
+| `--fs-section` | 15px | Panel and drawer headings                                                                 | Row names                          |
+| `--fs-body`    | 13px | Rows, buttons, menus, fields, tabs                                                        |                                    |
+| `--fs-small`   | 12px | Table headers, paths, meta under a name, tooltip detail                                   | Anything a user must act on alone  |
+| `--fs-tiny`    | 11px | Sidebar group labels, shortcut hints, pills                                               | Running text; nothing is smaller   |
 
 - Weights: `--weight-regular` for text, `--weight-medium` for buttons, tabs and names,
   `--weight-strong` for the `h1` and figures. No bold inside sentences.
@@ -112,14 +112,14 @@ every theme, so any of them can carry text on any surface.
 
 Action colours:
 
-| Token        | Use it for                                                                       | Ink on it        |
-| ------------ | -------------------------------------------------------------------------------- | ---------------- |
-| `--accent`   | Current tab underline, basket count, a menu item under the pointer, the app mark | `--accent-ink`   |
-| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                   | `--primary-ink`  |
-| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog      | `--negative-ink` |
-| `--positive` | Text for something that worked ("34.8 GB freed")                                 |                  |
-| `--focus`    | The keyboard focus ring, 2px outline                                             |                  |
-| `--basket`   | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume      |                  |
+| Token        | Use it for                                                                                                | Ink on it        |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ---------------- |
+| `--accent`   | Current tab underline, basket count, a menu item under the pointer, the app mark, the scan's progress bar | `--accent-ink`   |
+| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                                            | `--primary-ink`  |
+| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog                               | `--negative-ink` |
+| `--positive` | Text for something that worked ("34.8 GB freed")                                                          |                  |
+| `--focus`    | The keyboard focus ring, 2px outline                                                                      |                  |
+| `--basket`   | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume                               |                  |
 
 Pills come in three pairs, each a background with its own ink: `--pill-neutral-*` (Read only,
 Reading), `--pill-warning-*` (unreadable folders), `--pill-negative-*` (a failed delete). A pill
@@ -155,15 +155,24 @@ follow every theme without a role of their own.
 
 ## List rows
 
-Every list in the window is the same row: 32px (`--row-h`), `--rule` between rows, `--raised` on
+Every table in the window is the same row: 32px (`--row-h`), `--rule` between rows, `--raised` on
 hover, `--select` when selected, `--fs-body` for the name and `--fs-small` `--muted` for meta.
 
+Three lists are not tables and keep their own shape: the sunburst's side list (32px rows without
+rules, a 3px bar in the folder's hue under the name, a `--text` ring when selected so the hue bar
+stays readable), the Folders list on the start screen (44px, name over path) and the basket's items
+(name over parent path).
+
 - Name first, flexible width; numbers in fixed columns at the end, end-aligned, tabular.
-- A path that does not fit is cut from the left, so the file name stays (`direction: rtl` with the
-  text in a `<bdi>`).
-- Size bars sit in their own column, 6px high, scaled to the largest sibling (not to the parent),
+- A path that does not fit is cut from the left, so the file name stays: `TailPath` in `src/ui.tsx`
+  measures the text and keeps its end after a leading ellipsis. (`direction: rtl` was tried; WebKit
+  draws its ellipsis over half a letter.) Tooltips, the detail card and error lists wrap or cut at
+  the right instead, because there the start of the path is what tells two items apart.
+- Size bars in a table sit in their own column, 6px high, scaled to the largest sibling (not to the parent),
   so the biggest child always reads as full.
-- Row actions (add to basket, more) appear on hover or selection and take no space at rest.
+- In a table, adding to the basket is a column of its own ("Add", "In basket", or the lock), shown
+  at rest: it is the reason these tables exist. In the sunburst's side list the row actions (add,
+  more) appear on hover, selection or keyboard focus and take no space at rest.
 - A protected item (part of macOS, the scan root) shows a lock in place of the add button and says
   "Part of macOS" in its detail card. Nothing protected can reach the basket.
 - The table header is 28px, `--fs-small`, `--muted`, with `--border` under it.
@@ -205,19 +214,21 @@ rule is in `design/DESIGN.md` under Colour logic. In short:
    never look like a folder or a container.
 6. Text on a cell or arc is `--label-dark` or `--label-light`, whichever has the higher contrast on
    that fill.
-7. `--seam` separates arcs and cells (1px), the same colour as the sheet.
+7. `--seam` separates sunburst arcs (1px). Treemap cells are inset 1px on each side, so a 2px gap
+   of the group header or the sheet shows between them.
 
 No legends: treemap groups and the sunburst's side list name the colours directly. No gridlines,
 no chart frames, no shadows on marks.
 
 ## Motion
 
-| Token         | Value | Use it for                                |
-| ------------- | ----- | ----------------------------------------- |
-| `--dur-fast`  | 120ms | Hover, press, row highlight, chevron turn |
-| `--dur-panel` | 200ms | Drawer, popover, dialog coming in         |
-| `--dur-zoom`  | 320ms | Sunburst and treemap zooming in and out   |
-| `--ease-out`  |       | All of them                               |
+| Token         | Value  | Use it for                                                                     |
+| ------------- | ------ | ------------------------------------------------------------------------------ |
+| `--dur-fast`  | 120ms  | Hover, press, row highlight, chevron turn                                      |
+| `--dur-panel` | 200ms  | Drawer, popover, dialog coming in                                              |
+| `--dur-zoom`  | 320ms  | Sunburst and treemap zooming in and out                                        |
+| `--dur-sweep` | 1400ms | One pass of the scan bar when its end is unknown; stopped under reduced motion |
+| `--ease-out`  |        | All of them                                                                    |
 
 Nothing moves at rest. Transform and opacity only. Under `prefers-reduced-motion` every duration is
 0ms and things change in place.
@@ -252,8 +263,9 @@ refuses a theme unless:
 - `--text`, `--muted` and `--faint` clear 4.5:1 on `--sheet`, `--frame`, `--raised` and `--select`
   (`--text` also on `--active`);
 - every ink on a fill (`--accent-ink`, `--primary-ink`, `--negative-ink`, each pill ink) clears
-  4.5:1; `--negative` and `--positive` as text clear 4.5:1 on `--sheet`; `--accent` and `--focus`
-  clear 3:1;
+  4.5:1; `--negative` and `--positive` as text clear 4.5:1 on `--sheet`; `--pill-warning-ink`
+  clears 4.5:1 on `--sheet`, `--frame` and `--raised`, where it marks unreadable folders;
+  `--accent` and `--focus` clear 3:1;
 - `--capacity-used` clears 3:1 on its track, and `--basket` is distinct from it (ΔE OKLab ≥ 0.08);
 - every branch clears 3:1 on `--sheet`, branches are pairwise distinct (ΔE ≥ 0.08) and still
   distinct at the fourth ring (≥ 0.04), and distinct from `--branch-none`;

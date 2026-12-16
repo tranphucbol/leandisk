@@ -179,21 +179,21 @@ function tail(path: string, room: number, font: string): string {
  */
 export function TailPath({ path, className }: { path: string; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [fit, setFit] = useState<{ path: string; text: string } | null>(null);
+  const [box, setBox] = useState<{ room: number; font: string } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
       const cs = getComputedStyle(el);
       const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      setFit({ path, text: tail(path, e.contentRect.width, font) });
+      setBox({ room: e.contentRect.width, font });
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [path]);
+  }, []);
   return (
     <span ref={ref} className={className} title={path}>
-      {fit?.path === path ? fit.text : path}
+      {box ? tail(path, box.room, box.font) : path}
     </span>
   );
 }

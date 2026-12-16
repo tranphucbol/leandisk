@@ -1,8 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FullDiskAccess, Unreadable, Volume } from "./api";
 import { formatCount, plural, sizeText } from "./format";
 import { parentPath, tilde, type Item } from "./tree";
 import { Icon, Size, TailPath } from "./ui";
+
+/** Pixels a tooltip or menu keeps from the window edge, and from the pointer. */
+const EDGE = 8;
+const TIP_GAP = 14;
+const MENU_GAP = 2;
 
 /** Keeps a floating box inside the window, flipping it to the other side of the pointer near an edge. */
 function useClamped(x: number, y: number, gap: number) {
@@ -12,15 +17,15 @@ function useClamped(x: number, y: number, gap: number) {
     const el = ref.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
-    const left = x + gap + width > innerWidth - 8 ? Math.max(8, x - gap - width) : x + gap;
-    const top = y + gap + height > innerHeight - 8 ? Math.max(8, y - gap - height) : y + gap;
+    const left = x + gap + width > innerWidth - EDGE ? Math.max(EDGE, x - gap - width) : x + gap;
+    const top = y + gap + height > innerHeight - EDGE ? Math.max(EDGE, y - gap - height) : y + gap;
     setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
   }, [x, y, gap]);
   return [ref, pos] as const;
 }
 
 export function Tip({ item, x, y, home }: { item: Item; x: number; y: number; home: string }) {
-  const [ref, pos] = useClamped(x, y, 14);
+  const [ref, pos] = useClamped(x, y, TIP_GAP);
   return (
     <div className="tip" ref={ref} style={pos} role="tooltip">
       <div className="n">{item.name}</div>
@@ -45,7 +50,7 @@ export function Menu(props: {
   onToggle: () => void;
   onCopy: () => void;
 }) {
-  const [ref, pos] = useClamped(props.x, props.y, 2);
+  const [ref, pos] = useClamped(props.x, props.y, MENU_GAP);
   useLayoutEffect(() => {
     ref.current?.querySelector("button")?.focus();
   }, [ref]);
@@ -196,7 +201,7 @@ export function Done(props: {
         </div>
         <span className="u">{trash ? "in the Trash" : "freed"}</span>
       </div>
-      <p className="quiet" style={{ marginTop: 2 }}>
+      <p className="quiet" style={{ marginTop: "var(--s1)" }}>
         {formatCount(run.done.length)} of {plural(run.items.length, "item")}
       </p>
       {v ? (
@@ -284,6 +289,22 @@ export function Done(props: {
   );
 }
 
+/** Keeps Tab inside a modal: nothing behind the scrim can be reached while it is open. */
+function trapFocus(e: KeyboardEvent<HTMLElement>) {
+  if (e.key !== "Tab") return;
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled])")];
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!first || !last) return;
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 export function ConfirmDelete(props: { items: Item[]; total: number; onCancel: () => void; onDelete: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => cancel.current?.focus(), []);
@@ -296,6 +317,7 @@ export function ConfirmDelete(props: { items: Item[]; total: number; onCancel: (
         aria-modal="true"
         aria-labelledby="dlg-t"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => trapFocus(e)}
       >
         <h2 id="dlg-t">Delete {n === 1 ? props.items[0].name : `${formatCount(n)} items`} permanently?</h2>
         <p>
