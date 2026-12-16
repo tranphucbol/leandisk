@@ -1,0 +1,20 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "gruvbox",
+  "name": "Gruvbox",
+  "variant": "dark",
+  "credit": "After Pavel Pertsev's gruvbox dark (MIT), as preman's gruvbox-dark palette uses it.",
+  "colors": {
+    "surface": { "frame": "#32302f", "sheet": "#282828", "raised": "#2f2d2c", "active": "#45403d", "select": "#34403b", "border": "#3c3836", "rule": "#32302f", "control": "#5a524c" },
+    "ink": { "text": "#ebdbb2", "muted": "#c9b994", "faint": "#b8a98f" },
+    "action": { "accent": "#83a598", "accentInk": "#1d2021", "primary": "#ebdbb2", "primaryInk": "#282828", "negative": "#fb6a58", "negativeInk": "#1d2021", "positive": "#b8bb26", "focus": "#83a598" },
+    "pill": { "neutralBg": "#3c3836", "neutralInk": "#d5c4a1", "negativeBg": "#4a2523", "negativeInk": "#fb9a8c", "warningBg": "#45381c", "warningInk": "#fabd2f" },
+    "capacity": { "track": "#3c3836", "used": "#d5c4a1", "basket": "#83a598" },
+    "chart": {
+      "branches": ["#7fa2c9", "#8ec07c", "#fabd2f", "#689d6a", "#fe8019", "#d3869b"],
+      "other": "#7c6f64", "container": "#403b38", "fileNeutral": "#7c7268", "smallerItems": "#312f2e", "labelDark": "#000000", "labelLight": "#ffffff", "seam": "#282828"
+    },
+    "overlay": { "scrim": "#0000007a", "shadow": "0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(235, 219, 178, 0.08)" }
+  },
+  "chartMix": { "depth": [0, 0.24, 0.42, 0.56], "file": 0.5 }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "vitesse",
+  "name": "Vitesse",
+  "variant": "light",
+  "credit": "After Anthony Fu's Vitesse light (MIT), as preman's vitesse-light palette uses it.",
+  "colors": {
+    "surface": { "frame": "#f1efee", "sheet": "#ffffff", "raised": "#f7f6f5", "active": "#e4e1df", "select": "#e2efe8", "border": "#e6e3e1", "rule": "#efedec", "control": "#cfcbc8" },
+    "ink": { "text": "#2c2c28", "muted": "#5c5d55", "faint": "#64655d" },
+    "action": { "accent": "#1c6b48", "accentInk": "#ffffff", "primary": "#1c6b48", "primaryInk": "#ffffff", "negative": "#ab3f3f", "negativeInk": "#ffffff", "positive": "#1e754f", "focus": "#1c6b48" },
+    "pill": { "neutralBg": "#efedec", "neutralInk": "#393a34", "negativeBg": "#fbeaea", "negativeInk": "#8a3232", "warningBg": "#fbf0de", "warningInk": "#7d4f0e" },
+    "capacity": { "track": "#e8e5e3", "used": "#7b7c74", "basket": "#1c6b48" },
+    "chart": {
+      "branches": ["#296aa3", "#2a8a8f", "#a07c12", "#517d34", "#b5583f", "#9a4f8e"],
+      "other": "#96978f", "container": "#dcd9d5", "fileNeutral": "#b0afa8", "smallerItems": "#ebe9e6", "labelDark": "#141412", "labelLight": "#ffffff", "seam": "#ffffff"
+    },
+    "overlay": { "scrim": "#2c2c2847", "shadow": "0 10px 30px rgba(44, 44, 40, 0.14), 0 0 0 1px rgba(44, 44, 40, 0.07)" }
+  },
+  "chartMix": { "depth": [0, 0.24, 0.42, 0.56], "file": 0.5 }
+}

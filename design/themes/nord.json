@@ -1,0 +1,20 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "nord",
+  "name": "Nord",
+  "variant": "dark",
+  "credit": "Polar Night, Snow Storm, Frost and Aurora from nordtheme.com (MIT), as preman's nord-dark palette uses them.",
+  "colors": {
+    "surface": { "frame": "#272d39", "sheet": "#1f2430", "raised": "#252b38", "active": "#363e4e", "select": "#2a3c48", "border": "#323947", "rule": "#29303c", "control": "#4c566a" },
+    "ink": { "text": "#eceff4", "muted": "#b8c0cf", "faint": "#9aa3b5" },
+    "action": { "accent": "#88c0d0", "accentInk": "#1f2430", "primary": "#e5e9f0", "primaryInk": "#1f2430", "negative": "#e0878f", "negativeInk": "#1f2430", "positive": "#a3be8c", "focus": "#88c0d0" },
+    "pill": { "neutralBg": "#313848", "neutralInk": "#d8dee9", "negativeBg": "#3d2a33", "negativeInk": "#efa8ae", "warningBg": "#3b3328", "warningInk": "#ebcb8b" },
+    "capacity": { "track": "#323947", "used": "#8e97aa", "basket": "#88c0d0" },
+    "chart": {
+      "branches": ["#5e81ac", "#6fb8b5", "#ebcb8b", "#a3be8c", "#d08770", "#b48ead"],
+      "other": "#8b8f97", "container": "#353c4a", "fileNeutral": "#8a8780", "smallerItems": "#2a303c", "labelDark": "#000000", "labelLight": "#ffffff", "seam": "#1f2430"
+    },
+    "overlay": { "scrim": "#0a0c1080", "shadow": "0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(236, 239, 244, 0.08)" }
+  },
+  "chartMix": { "depth": [0, 0.24, 0.42, 0.56], "file": 0.5 }
+}

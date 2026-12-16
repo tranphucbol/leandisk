@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "leandisk/theme.schema.json",
+  "title": "leandisk theme",
+  "description": "One theme fills every semantic colour token once. Names are roles, never hues: a component asks for surface.sheet or chart.branches[2], and the theme decides what that is. tools/themes.mjs validates each file against this schema, audits contrast and chart separation, and writes the CSS custom properties into tokens.css.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "variant",
+    "colors",
+    "chartMix"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "The value of data-theme on <html>, and the file name."
+    },
+    "name": {
+      "type": "string",
+      "description": "Shown in Settings, sentence case."
+    },
+    "variant": {
+      "enum": [
+        "light",
+        "dark"
+      ],
+      "description": "Sets color-scheme, so native scroll bars and form controls follow; also the theme the system appearance falls back to."
+    },
+    "credit": {
+      "type": "string",
+      "description": "Where the palette comes from, when it is not ours."
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surface",
+        "ink",
+        "action",
+        "pill",
+        "capacity",
+        "chart",
+        "overlay"
+      ],
+      "properties": {
+        "surface": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "frame",
+            "sheet",
+            "raised",
+            "active",
+            "select",
+            "border",
+            "rule",
+            "control"
+          ],
+          "properties": {
+            "frame": {
+              "$ref": "#/$defs/color",
+              "description": "The window: sidebar and title bar, one tint, no rule between them. CSS --frame."
+            },
+            "sheet": {
+              "$ref": "#/$defs/color",
+              "description": "The one working surface, and every floating surface (menu, drawer, dialog). CSS --sheet."
+            },
+            "raised": {
+              "$ref": "#/$defs/color",
+              "description": "A well inside the sheet, and row hover. CSS --raised."
+            },
+            "active": {
+              "$ref": "#/$defs/color",
+              "description": "The selected sidebar row, a pressed control. CSS --active."
+            },
+            "select": {
+              "$ref": "#/$defs/color",
+              "description": "The selected row in a list or table: the accent tinted down. CSS --select."
+            },
+            "border": {
+              "$ref": "#/$defs/color",
+              "description": "The edge of the sheet and of cards. CSS --border."
+            },
+            "rule": {
+              "$ref": "#/$defs/color",
+              "description": "Row rules inside a table. CSS --rule."
+            },
+            "control": {
+              "$ref": "#/$defs/color",
+              "description": "The border of a button, field or checkbox. CSS --control."
+            }
+          }
+        },
+        "ink": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "muted",
+            "faint"
+          ],
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/color",
+              "description": "Content: names, sizes, headings. CSS --text."
+            },
+            "muted": {
+              "$ref": "#/$defs/color",
+              "description": "Labels and secondary lines. CSS --muted."
+            },
+            "faint": {
+              "$ref": "#/$defs/color",
+              "description": "Metadata you still read: paths, counts, shortcut hints. CSS --faint."
+            }
+          }
+        },
+        "action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "accent",
+            "accentInk",
+            "primary",
+            "primaryInk",
+            "negative",
+            "negativeInk",
+            "positive",
+            "focus"
+          ],
+          "properties": {
+            "accent": {
+              "$ref": "#/$defs/color",
+              "description": "The mark, the selected tab, the highlighted menu item. CSS --accent."
+            },
+            "accentInk": {
+              "$ref": "#/$defs/color",
+              "description": "Text on an accent fill. CSS --accent-ink."
+            },
+            "primary": {
+              "$ref": "#/$defs/color",
+              "description": "The one filled button on a screen: Scan, Move to Trash. CSS --primary."
+            },
+            "primaryInk": {
+              "$ref": "#/$defs/color",
+              "description": "CSS --primary-ink."
+            },
+            "negative": {
+              "$ref": "#/$defs/color",
+              "description": "Delete permanently, failures. Readable as text on the sheet. CSS --negative."
+            },
+            "negativeInk": {
+              "$ref": "#/$defs/color",
+              "description": "Text on a negative fill (the confirm button). CSS --negative-ink."
+            },
+            "positive": {
+              "$ref": "#/$defs/color",
+              "description": "Space freed. CSS --positive."
+            },
+            "focus": {
+              "$ref": "#/$defs/color",
+              "description": "The keyboard focus ring. CSS --focus."
+            }
+          }
+        },
+        "pill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "neutralBg",
+            "neutralInk",
+            "negativeBg",
+            "negativeInk",
+            "warningBg",
+            "warningInk"
+          ],
+          "properties": {
+            "neutralBg": {
+              "$ref": "#/$defs/color"
+            },
+            "neutralInk": {
+              "$ref": "#/$defs/color"
+            },
+            "negativeBg": {
+              "$ref": "#/$defs/color"
+            },
+            "negativeInk": {
+              "$ref": "#/$defs/color"
+            },
+            "warningBg": {
+              "$ref": "#/$defs/color"
+            },
+            "warningInk": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        "capacity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "track",
+            "used",
+            "basket"
+          ],
+          "properties": {
+            "track": {
+              "$ref": "#/$defs/color",
+              "description": "The whole disk. CSS --capacity-track."
+            },
+            "used": {
+              "$ref": "#/$defs/color",
+              "description": "The space in use. CSS --capacity-used."
+            },
+            "basket": {
+              "$ref": "#/$defs/color",
+              "description": "The basket's share of the used space, and the basket count badge. CSS --basket."
+            }
+          }
+        },
+        "chart": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "branches",
+            "other",
+            "container",
+            "fileNeutral",
+            "smallerItems",
+            "labelDark",
+            "labelLight",
+            "seam"
+          ],
+          "properties": {
+            "branches": {
+              "type": "array",
+              "minItems": 6,
+              "maxItems": 6,
+              "items": {
+                "$ref": "#/$defs/color"
+              },
+              "description": "Six hues for the six largest folders that own a part of the view, by size rank. CSS --branch-1 to --branch-6."
+            },
+            "other": {
+              "$ref": "#/$defs/color",
+              "description": "Every owner past the sixth. CSS --branch-none."
+            },
+            "container": {
+              "$ref": "#/$defs/color",
+              "description": "A folder that holds more than half of the view and is split into its children rather than given a hue. CSS --container."
+            },
+            "fileNeutral": {
+              "$ref": "#/$defs/color",
+              "description": "Files are mixed toward this, so a file reads as its branch but quieter than a folder. CSS --file-neutral."
+            },
+            "smallerItems": {
+              "$ref": "#/$defs/color",
+              "description": "The ground of the hatched 'smaller items' slice. CSS --smaller-items."
+            },
+            "labelDark": {
+              "$ref": "#/$defs/color",
+              "description": "Label ink on a light cell or arc. A cell takes whichever of labelDark and labelLight reads better. CSS --label-dark."
+            },
+            "labelLight": {
+              "$ref": "#/$defs/color",
+              "description": "Label ink on a dark cell or arc. CSS --label-light."
+            },
+            "seam": {
+              "$ref": "#/$defs/color",
+              "description": "The 1px gap between arcs and cells, normally the sheet. CSS --seam."
+            }
+          }
+        },
+        "overlay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scrim",
+            "shadow"
+          ],
+          "properties": {
+            "scrim": {
+              "$ref": "#/$defs/color",
+              "description": "Behind a modal dialog. CSS --scrim."
+            },
+            "shadow": {
+              "type": "string",
+              "description": "box-shadow of floating surfaces only (menu, drawer, dialog, tooltip). CSS --float-shadow."
+            }
+          }
+        }
+      }
+    },
+    "chartMix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "depth",
+        "file"
+      ],
+      "properties": {
+        "depth": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "Share mixed toward the sheet for rings 1 to 4 below a hue owner. CSS --depth-mix."
+        },
+        "file": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Share mixed toward chart.fileNeutral for a file. CSS --file-mix."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "leandisk-light",
+    "name": "Leandisk light",
+    "variant": "light",
+    "file": "leandisk-light.json"
+  },
+  {
+    "id": "leandisk-dark",
+    "name": "Leandisk dark",
+    "variant": "dark",
+    "file": "leandisk-dark.json"
+  },
+  {
+    "id": "gruvbox",
+    "name": "Gruvbox",
+    "variant": "dark",
+    "file": "gruvbox.json"
+  },
+  {
+    "id": "nord",
+    "name": "Nord",
+    "variant": "dark",
+    "file": "nord.json"
+  },
+  {
+    "id": "vitesse",
+    "name": "Vitesse",
+    "variant": "light",
+    "file": "vitesse.json"
+  }
+]

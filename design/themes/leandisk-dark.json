@@ -1,0 +1,19 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "leandisk-dark",
+  "name": "Leandisk dark",
+  "variant": "dark",
+  "colors": {
+    "surface": { "frame": "#1f2022", "sheet": "#141516", "raised": "#1c1d1f", "active": "#2f3134", "select": "#17313a", "border": "#2b2d30", "rule": "#222426", "control": "#46494d" },
+    "ink": { "text": "#f1f2f3", "muted": "#b1b5ba", "faint": "#969a9f" },
+    "action": { "accent": "#5fb3c7", "accentInk": "#0c1a1e", "primary": "#f1f2f3", "primaryInk": "#131416", "negative": "#ef6b80", "negativeInk": "#1a0b0e", "positive": "#3fc07a", "focus": "#5fb3c7" },
+    "pill": { "neutralBg": "#2a2c2f", "neutralInk": "#d3d6da", "negativeBg": "#3a1c22", "negativeInk": "#f3a0ae", "warningBg": "#33270f", "warningInk": "#f0c36a" },
+    "capacity": { "track": "#2b2d30", "used": "#8e9399", "basket": "#5fb3c7" },
+    "chart": {
+      "branches": ["#6f9be0", "#4fb3aa", "#d9a441", "#8bb85a", "#e07f60", "#db7ba0"],
+      "other": "#7d838a", "container": "#33363a", "fileNeutral": "#6c7177", "smallerItems": "#25272a", "labelDark": "#000000", "labelLight": "#ffffff", "seam": "#141516"
+    },
+    "overlay": { "scrim": "#00000073", "shadow": "0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08)" }
+  },
+  "chartMix": { "depth": [0, 0.24, 0.42, 0.56], "file": 0.5 }
+}
