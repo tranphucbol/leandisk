@@ -11,11 +11,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use rayon::prelude::*;
+use serde::Serialize;
 
 use crate::error::{Error, Result};
 use crate::tree::{Built, Kind};
 
 const MAX_ERROR_SAMPLES: usize = 20;
+/// Paths kept with their error; `Progress::errors` keeps counting past it. Without Full Disk Access
+/// a scan of `/` hits a few hundred.
+pub const MAX_UNREADABLE: usize = 1000;
 /// The current path is published once every this many folders, so the walk does not fight over
 /// the lock.
 const CURRENT_EVERY: u64 = 64;
@@ -31,7 +35,23 @@ pub struct Progress {
     pub errors: AtomicU64,
     pub current: Mutex<String>,
     pub cancel: AtomicBool,
-    pub error_samples: Mutex<Vec<String>>,
+    /// In the order they were met, at most `MAX_UNREADABLE`.
+    pub unreadable: Mutex<Vec<Unreadable>>,
+    /// The scan root's subfolders, set once the root is listed, filled while their walks run.
+    pub top_level: OnceLock<Vec<TopSlot>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Unreadable {
+    pub path: String,
+    pub error: String,
+}
+
+pub struct TopSlot {
+    pub name: String,
+    pub bytes: AtomicU64,
+    /// Its walk has returned, so `bytes` is final.
+    pub done: AtomicBool,
 }
 
 impl Progress {
@@ -39,13 +59,51 @@ impl Progress {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    /// The first unreadable paths as `path: error` lines.
+    pub fn error_samples(&self) -> Vec<String> {
+        let unreadable = self.unreadable.lock();
+        unreadable
+            .iter()
+            .take(MAX_ERROR_SAMPLES)
+            .map(|u| format!("{}: {}", u.path, u.error))
+            .collect()
+    }
+
     fn error(&self, path: &Path, err: &std::io::Error) {
         self.errors.fetch_add(1, Ordering::Relaxed);
-        let mut samples = self.error_samples.lock();
-        if samples.len() < MAX_ERROR_SAMPLES {
-            samples.push(format!("{}: {err}", path.display()));
+        let mut unreadable = self.unreadable.lock();
+        if unreadable.len() < MAX_UNREADABLE {
+            unreadable.push(Unreadable {
+                path: path.to_string_lossy().into_owned(),
+                error: os_message(err),
+            });
         }
     }
+
+    fn add_bytes(&self, branch: Branch, bytes: u64) {
+        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        if let Branch::Top(i) = branch
+            && let Some(slot) = self.top_level.get().and_then(|slots| slots.get(i))
+        {
+            slot.bytes.fetch_add(bytes, Ordering::Relaxed);
+        }
+    }
+}
+
+/// `io::Error` prints "Operation not permitted (os error 1)"; the window wants the words only.
+fn os_message(err: &std::io::Error) -> String {
+    let text = err.to_string();
+    match text.find(" (os error ") {
+        Some(end) => text[..end].to_owned(),
+        None => text,
+    }
+}
+
+/// Which top-level folder of the scan a walk is in, so its bytes also land in that slot.
+#[derive(Clone, Copy)]
+enum Branch {
+    Root,
+    Top(usize),
 }
 
 pub struct Scanned {
@@ -105,7 +163,7 @@ pub fn scan(root: &Path, progress: &Progress) -> Result<Scanned> {
         nodes: AtomicU64::new(1),
     };
     let own = meta.blocks() * 512;
-    let mut built = pool().install(|| walk.dir(&root, own));
+    let mut built = pool().install(|| walk.dir(&root, own, Branch::Root));
     built.name = root.as_os_str().to_owned();
     Ok(Scanned {
         root,
@@ -115,7 +173,7 @@ pub fn scan(root: &Path, progress: &Progress) -> Result<Scanned> {
 }
 
 impl Walk<'_> {
-    fn dir(&self, path: &Path, own_size: u64) -> Built {
+    fn dir(&self, path: &Path, own_size: u64, branch: Branch) -> Built {
         let p = self.progress;
         let mut node = Built {
             name: OsString::new(),
@@ -124,7 +182,7 @@ impl Walk<'_> {
             kind: Kind::Dir,
             children: Vec::new(),
         };
-        p.bytes.fetch_add(own_size, Ordering::Relaxed);
+        p.add_bytes(branch, own_size);
         if p.cancelled() {
             return node;
         }
@@ -198,17 +256,38 @@ impl Walk<'_> {
         }
         let leaves = node.children.len() as u64;
         p.files.fetch_add(leaves, Ordering::Relaxed);
-        p.bytes.fetch_add(leaf_bytes, Ordering::Relaxed);
+        p.add_bytes(branch, leaf_bytes);
         self.nodes
             .fetch_add(leaves + subdirs.len() as u64, Ordering::Relaxed);
         node.size += leaf_bytes;
         node.files = leaves;
 
+        if let Branch::Root = branch {
+            let slots = subdirs
+                .iter()
+                .map(|(_, name, _)| TopSlot {
+                    name: name.to_string_lossy().into_owned(),
+                    bytes: AtomicU64::new(0),
+                    done: AtomicBool::new(false),
+                })
+                .collect();
+            let _ = p.top_level.set(slots);
+        }
         let sub: Vec<Built> = subdirs
             .into_par_iter()
-            .map(|(child, name, own)| {
-                let mut built = self.dir(&child, own);
+            .enumerate()
+            .map(|(i, (child, name, own))| {
+                let inner = match branch {
+                    Branch::Root => Branch::Top(i),
+                    top => top,
+                };
+                let mut built = self.dir(&child, own, inner);
                 built.name = name;
+                if let Branch::Root = branch
+                    && let Some(slot) = p.top_level.get().and_then(|slots| slots.get(i))
+                {
+                    slot.done.store(true, Ordering::Relaxed);
+                }
                 built
             })
             .collect();
@@ -292,9 +371,62 @@ mod tests {
         fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
 
         assert_eq!(progress.errors.load(Ordering::Relaxed), 1);
-        assert_eq!(progress.error_samples.lock().len(), 1);
+        let unreadable = progress.unreadable.lock().clone();
+        assert_eq!(unreadable.len(), 1);
+        assert_eq!(
+            unreadable[0].path,
+            scanned.root.join("locked").to_string_lossy()
+        );
+        assert_eq!(unreadable[0].error, "Permission denied");
+        assert_eq!(progress.error_samples().len(), 1);
         assert!(child(&scanned.built, "locked").children.is_empty());
         assert_eq!(scanned.built.files, 1);
+    }
+
+    #[test]
+    fn given_more_errors_than_the_cap_when_recorded_then_the_list_stops_and_the_count_goes_on() {
+        let progress = Progress::default();
+        let err = std::io::Error::from_raw_os_error(1);
+        for i in 0..MAX_UNREADABLE + 5 {
+            progress.error(Path::new(&format!("/x/{i}")), &err);
+        }
+        assert_eq!(
+            progress.errors.load(Ordering::Relaxed),
+            MAX_UNREADABLE as u64 + 5
+        );
+        assert_eq!(progress.unreadable.lock().len(), MAX_UNREADABLE);
+        assert_eq!(
+            progress.unreadable.lock()[0].error,
+            "Operation not permitted"
+        );
+        assert_eq!(progress.error_samples().len(), MAX_ERROR_SAMPLES);
+    }
+
+    #[test]
+    fn given_top_level_folders_when_scanned_then_each_slot_ends_with_its_folder_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("big/deeper")).unwrap();
+        fs::create_dir(root.join("small")).unwrap();
+        write(&root.join("big/deeper/a.bin"), 300_000);
+        write(&root.join("big/b.bin"), 20_000);
+        write(&root.join("small/c.bin"), 5_000);
+        write(&root.join("loose.bin"), 7_000);
+
+        let progress = Progress::default();
+        let scanned = scan(root, &progress).unwrap();
+
+        let slots = progress.top_level.get().unwrap();
+        let mut names: Vec<&str> = slots.iter().map(|s| s.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["big", "small"]);
+        for slot in slots {
+            assert!(slot.done.load(Ordering::Relaxed));
+            assert_eq!(
+                slot.bytes.load(Ordering::Relaxed),
+                child(&scanned.built, &slot.name).size
+            );
+        }
     }
 
     #[test]

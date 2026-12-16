@@ -1,3 +1,4 @@
+pub mod access;
 pub mod commands;
 pub mod error;
 pub mod scan;
@@ -21,6 +22,7 @@ pub fn run() {
             commands::reveal,
             commands::open_path,
             commands::open_full_disk_access_settings,
+            commands::full_disk_access,
             commands::delete_items,
         ])
         .run(tauri::generate_context!())

@@ -79,6 +79,20 @@ export interface DeleteReport {
   freed: number;
 }
 
+/** A subfolder of the scan root and the bytes found in it so far. */
+export interface TopLevel {
+  name: string;
+  bytes: number;
+  /** Its walk has finished, so `bytes` is final; false means still reading. */
+  done: boolean;
+}
+
+/** A path the scan could not read, with the OS message ("Operation not permitted"). */
+export interface Unreadable {
+  path: string;
+  error: string;
+}
+
 export interface ScanProgress {
   generation: number;
   files: number;
@@ -86,6 +100,10 @@ export interface ScanProgress {
   bytes: number;
   errors: number;
   current: string;
+  /** Biggest first, at most 32; empty until the root is listed. */
+  topLevel: TopLevel[];
+  /** Only the paths met since the previous event; append them. `scan-done` has the whole list. */
+  unreadable: Unreadable[];
 }
 
 export interface ScanDone {
@@ -96,6 +114,8 @@ export interface ScanDone {
   bytes: number;
   errors: number;
   errorSamples: string[];
+  /** In the order met, at most 1000; `errors` is the full count. */
+  unreadable: Unreadable[];
   elapsedMs: number;
   cancelled: boolean;
   error?: string;
@@ -126,6 +146,11 @@ export const search = (under: number, query: string, limit: number) =>
 export const reveal = (path: string) => invoke<void>("reveal", { path });
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 export const openFullDiskAccessSettings = () => invoke<void>("open_full_disk_access_settings");
+
+/** "unknown" when no protected file could be tried. In `tauri dev` it reflects the terminal's access. */
+export type FullDiskAccess = "granted" | "denied" | "unknown";
+/** Checks now, so call it at start and when the window regains focus after System Settings. */
+export const fullDiskAccess = () => invoke<FullDiskAccess>("full_disk_access");
 
 /** Moves the basket to the Trash, or deletes it for good when `permanent`. */
 export const deleteItems = (ids: number[], permanent: boolean) =>

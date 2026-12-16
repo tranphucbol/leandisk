@@ -10,12 +10,16 @@ use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::access::{self, FullDiskAccess};
 use crate::error::{Error, Result};
-use crate::scan::{self, Progress};
+use crate::scan::{self, Progress, Unreadable};
 use crate::tree::{FileRow, NodeInfo, NodeView, SearchResult, Tree};
 use crate::volumes::{self, Place, Volume};
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(120);
+/// The biggest top-level folders sent with each progress event; a root with thousands of
+/// subfolders would otherwise send them all eight times a second.
+const TOP_LEVEL_SHOWN: usize = 32;
 const FULL_DISK_ACCESS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
@@ -42,6 +46,18 @@ struct ScanProgress {
     bytes: u64,
     errors: u64,
     current: String,
+    /// Biggest first, at most `TOP_LEVEL_SHOWN`; empty until the root is listed.
+    top_level: Vec<TopLevel>,
+    /// Only the paths met since the previous event; the window appends them.
+    unreadable: Vec<Unreadable>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TopLevel {
+    name: String,
+    bytes: u64,
+    done: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -54,6 +70,8 @@ struct ScanDone {
     bytes: u64,
     errors: u64,
     error_samples: Vec<String>,
+    /// Every path recorded, at most `scan::MAX_UNREADABLE`; `errors` is the full count.
+    unreadable: Vec<Unreadable>,
     elapsed_ms: u64,
     cancelled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,7 +79,30 @@ struct ScanDone {
 }
 
 impl ScanProgress {
-    fn read(generation: u64, p: &Progress) -> ScanProgress {
+    /// `sent` is how many unreadable paths earlier events carried; it moves past the new ones.
+    fn read(generation: u64, p: &Progress, sent: &mut usize) -> ScanProgress {
+        let mut top_level: Vec<TopLevel> = p
+            .top_level
+            .get()
+            .map(|slots| {
+                slots
+                    .iter()
+                    .map(|s| TopLevel {
+                        name: s.name.clone(),
+                        bytes: s.bytes.load(Ordering::Relaxed),
+                        done: s.done.load(Ordering::Relaxed),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        top_level.sort_by_key(|t| std::cmp::Reverse(t.bytes));
+        top_level.truncate(TOP_LEVEL_SHOWN);
+        let unreadable = {
+            let all = p.unreadable.lock();
+            let new = all.get(*sent..).unwrap_or_default().to_vec();
+            *sent = all.len();
+            new
+        };
         ScanProgress {
             generation,
             files: p.files.load(Ordering::Relaxed),
@@ -69,6 +110,8 @@ impl ScanProgress {
             bytes: p.bytes.load(Ordering::Relaxed),
             errors: p.errors.load(Ordering::Relaxed),
             current: p.current.lock().clone(),
+            top_level,
+            unreadable,
         }
     }
 }
@@ -123,9 +166,11 @@ fn run_scan(app: AppHandle, generation: u64, path: PathBuf, progress: Arc<Progre
     let ticker = {
         let (app, progress, finished) = (app.clone(), progress.clone(), finished.clone());
         std::thread::spawn(move || {
+            let mut sent = 0;
             while !finished.load(Ordering::Relaxed) {
                 std::thread::sleep(PROGRESS_EVERY);
-                let _ = app.emit("scan-progress", ScanProgress::read(generation, &progress));
+                let event = ScanProgress::read(generation, &progress, &mut sent);
+                let _ = app.emit("scan-progress", event);
             }
         })
     };
@@ -157,17 +202,17 @@ fn run_scan(app: AppHandle, generation: u64, path: PathBuf, progress: Arc<Progre
             *slot = None;
         }
     }
-    let p = ScanProgress::read(generation, &progress);
     let _ = app.emit(
         "scan-done",
         ScanDone {
             generation,
             path: root,
-            files: p.files,
-            dirs: p.dirs,
-            bytes: p.bytes,
-            errors: p.errors,
-            error_samples: progress.error_samples.lock().clone(),
+            files: progress.files.load(Ordering::Relaxed),
+            dirs: progress.dirs.load(Ordering::Relaxed),
+            bytes: progress.bytes.load(Ordering::Relaxed),
+            errors: progress.errors.load(Ordering::Relaxed),
+            error_samples: progress.error_samples(),
+            unreadable: progress.unreadable.lock().clone(),
             elapsed_ms: started.elapsed().as_millis() as u64,
             cancelled,
             error,
@@ -253,6 +298,11 @@ pub fn open_path(path: String) -> Result<()> {
 #[tauri::command]
 pub fn open_full_disk_access_settings() -> Result<()> {
     open(&[FULL_DISK_ACCESS])
+}
+
+#[tauri::command]
+pub fn full_disk_access() -> FullDiskAccess {
+    access::full_disk_access()
 }
 
 #[tauri::command]
@@ -371,6 +421,37 @@ mod tests {
             tree.read().as_ref().unwrap().size(ROOT),
             before - report.freed
         );
+    }
+
+    #[test]
+    fn given_a_finished_scan_when_progress_is_read_twice_then_folders_come_biggest_first_and_errors_once()
+     {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for (dir, len) in [("small", 4_000), ("big", 400_000), ("mid", 40_000)] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("f.bin"), vec![1u8; len]).unwrap();
+        }
+        std::fs::create_dir(root.join("locked")).unwrap();
+        std::fs::set_permissions(root.join("locked"), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
+        let progress = Progress::default();
+        scan::scan(root, &progress).unwrap();
+        std::fs::set_permissions(root.join("locked"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+
+        let mut sent = 0;
+        let first = ScanProgress::read(1, &progress, &mut sent);
+        let second = ScanProgress::read(1, &progress, &mut sent);
+
+        let names: Vec<&str> = first.top_level.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(&names[..3], ["big", "mid", "small"]);
+        assert!(first.top_level.iter().all(|t| t.done));
+        assert_eq!(first.unreadable.len(), 1);
+        assert!(first.unreadable[0].path.ends_with("/locked"));
+        assert!(second.unreadable.is_empty());
+        assert_eq!(second.top_level, first.top_level);
     }
 
     #[test]

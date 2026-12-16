@@ -10,6 +10,15 @@ made for the test, and remove that folder afterwards.
 deletes only the folder, and a file that vanished before the delete is reported as failed. It never
 moves anything to the Trash.
 
+## The Trash, without the window
+
+In `src-tauri`, `cargo run --example trash_check` makes
+`$TMPDIR/leandisk-trash-check-<pid>-<time>-parent/` with a 3 MB folder and a `keep` folder, scans
+it, moves the folder to the Trash through `delete_from(…, permanent = false)`, prints the report and
+whether `~/.Trash/<name>` exists with its data, removes the parent, and then removes that one
+folder from the Trash again. `--keep` leaves it in the Trash to look at. It exits non-zero when the
+folder did not move. Nothing else in the Trash is read or touched.
+
 ## By hand, through the window
 
 1. Make the folder:

@@ -40,9 +40,11 @@ iterating; run the whole script before calling the work done.
 - Whether totals are right on a real disk. Unit tests use tiny temp trees; only the comparison with
   `du -skx` on a large real folder catches a double count or a missed device (decision 005).
 - Whether the Trash path works. `cargo test` deletes permanently on temp dirs only; moving to the
-  Trash goes through `NSFileManager` and is checked by hand (delete-check).
+  Trash goes through `NSFileManager` and is checked with `cargo run --example trash_check` or by
+  hand (delete-check).
 - Whether Full Disk Access changes the result. Without it, folders under `~/Library` are errors;
-  the scan must report them and carry on.
+  the scan must report them and carry on. `full_disk_access` answers for the process that runs it:
+  under `tauri dev` that is the terminal (decision 007).
 - Whether the window keeps up. A scan of `/` produces millions of nodes; check that progress events
   keep arriving and the first view renders without a stall.
 

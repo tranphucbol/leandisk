@@ -26,8 +26,10 @@ In `src-tauri/`:
 - `cargo test` - unit tests for the scanner, tree, volumes and delete (temp dirs only).
 - `cargo clippy --all-targets -- -D warnings` - lint; warnings fail.
 - `cargo fmt` / `cargo fmt --check` - format (`style_edition = "2024"`).
-- `cargo run --release --example scan -- <folder> [--children]` - scan totals without the window,
-  to compare with `du -skx` (the local-testing skill says how to read a difference).
+- `cargo run --release --example scan -- <folder> [--children] [--progress]` - scan totals without
+  the window, to compare with `du -skx` (the local-testing skill says how to read a difference).
+- `cargo run --example trash_check` - move a folder it creates to the Trash through `delete_from`,
+  check it arrived in `~/.Trash`, then remove that one folder again (`--keep` leaves it).
 
 ## Verify
 
@@ -70,8 +72,10 @@ src-tauri/                      the Rust side (crate leandisk_lib)
   src/scan.rs                   parallel scanner on its own rayon pool, Progress counters
   src/tree.rs                   arena Tree: views, info, largest files, search, removal
   src/volumes.rs                mounted volumes (sysinfo) and quick places
+  src/access.rs                 Full Disk Access check by probing a protected file
   src/error.rs                  Error enum, serialized to the window as a string
-  examples/scan.rs              command-line scan for comparing with du
+  examples/scan.rs              command-line scan for comparing with du, live top-level sizes
+  examples/trash_check.rs       moves a throwaway folder to the Trash through delete_from
   capabilities/default.json     window permissions (core, start dragging, dialog open)
   tauri.conf.json               window size, overlay title bar, bundle targets
 docs/decisions/                 decision records, indexed in README.md
@@ -84,9 +88,9 @@ scripts/check.sh                the Verify set, run by `bun run check`
 ## Conventions
 
 - Read `docs/decisions/` before changing what it covers: platform reach (002), the Tauri and React
-  split (003), the tree model (004), how a size is counted (005), how deletion works (006). A new
-  durable choice gets the next-numbered record from `docs/decisions/TEMPLATE.md`, listed in the
-  index, stating what it costs.
+  split (003), the tree model (004), how a size is counted (005), how deletion works (006), how Full
+  Disk Access is detected (007). A new durable choice gets the next-numbered record from
+  `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
 - macOS facilities are called directly, with no `cfg` branches or fallbacks for other platforms

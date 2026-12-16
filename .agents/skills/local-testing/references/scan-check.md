@@ -13,8 +13,10 @@ cargo run --release --example scan -- ~/Documents
 /usr/bin/du -skx ~/Documents
 ```
 
-The example prints the canonical root, files, dirs, bytes, KiB, the error count with up to five
-samples, and the elapsed time. Compare its KiB line with `du`'s first column.
+The example prints the canonical root, files, dirs, bytes, KiB, the error count with up to ten
+unreadable paths and their errors, and the elapsed time. Compare its KiB line with `du`'s first
+column. Add `--progress` to see the top-level sizes the scanning screen draws, twice a second
+("reading" marks a folder whose walk has not finished).
 
 To find where a difference sits, compare per top-level child:
 
