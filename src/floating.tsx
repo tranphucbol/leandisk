@@ -1,0 +1,382 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import type { FullDiskAccess, Unreadable, Volume } from "./api";
+import { formatCount, plural, sizeText } from "./format";
+import { parentPath, tilde, type Item } from "./tree";
+import { Icon, Size, TailPath } from "./ui";
+
+/** Keeps a floating box inside the window, flipping it to the other side of the pointer near an edge. */
+function useClamped(x: number, y: number, gap: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x + gap, top: y + gap });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    const left = x + gap + width > innerWidth - 8 ? Math.max(8, x - gap - width) : x + gap;
+    const top = y + gap + height > innerHeight - 8 ? Math.max(8, y - gap - height) : y + gap;
+    setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+  }, [x, y, gap]);
+  return [ref, pos] as const;
+}
+
+export function Tip({ item, x, y, home }: { item: Item; x: number; y: number; home: string }) {
+  const [ref, pos] = useClamped(x, y, 14);
+  return (
+    <div className="tip" ref={ref} style={pos} role="tooltip">
+      <div className="n">{item.name}</div>
+      <div className="l">
+        {sizeText(item.size)}
+        {item.kind === "dir" ? `, ${plural(item.files, "file")}` : ""}
+      </div>
+      <div className="p">{tilde(item.path, home)}</div>
+    </div>
+  );
+}
+
+export function Menu(props: {
+  item: Item;
+  x: number;
+  y: number;
+  locked: boolean;
+  inBasket: boolean;
+  coveredByParent: boolean;
+  onOpen: () => void;
+  onReveal: () => void;
+  onToggle: () => void;
+  onCopy: () => void;
+}) {
+  const [ref, pos] = useClamped(props.x, props.y, 2);
+  useLayoutEffect(() => {
+    ref.current?.querySelector("button")?.focus();
+  }, [ref]);
+  return (
+    <div className="menu" ref={ref} style={pos} role="menu" onClick={(e) => e.stopPropagation()}>
+      <button role="menuitem" onClick={props.onOpen}>
+        Open <kbd>⌘O</kbd>
+      </button>
+      <button role="menuitem" onClick={props.onReveal}>
+        Reveal in Finder <kbd>⇧⌘R</kbd>
+      </button>
+      <hr />
+      {props.locked ? (
+        <button role="menuitem" disabled>
+          Part of macOS
+        </button>
+      ) : (
+        <button role="menuitem" disabled={props.coveredByParent} onClick={props.onToggle}>
+          {props.inBasket ? "Remove from basket" : "Add to basket"} <kbd>⌘⌫</kbd>
+        </button>
+      )}
+      <button role="menuitem" onClick={props.onCopy}>
+        Copy path <kbd>⌥⌘C</kbd>
+      </button>
+    </div>
+  );
+}
+
+function Capacity({ volume, extra, extraLeft }: { volume: Volume; extra: number; extraLeft: number }) {
+  const pct = (n: number) => `${volume.total > 0 ? (n / volume.total) * 100 : 0}%`;
+  return (
+    <span className="cap">
+      <i style={{ width: pct(volume.total - volume.available) }} />
+      {extra > 0 ? <i className="bk" style={{ left: pct(extraLeft), width: pct(extra) }} /> : null}
+    </span>
+  );
+}
+
+export function Review(props: {
+  items: Item[];
+  total: number;
+  volume: Volume | null;
+  busy: boolean;
+  home: string;
+  onRemove: (item: Item) => void;
+  onClose: () => void;
+  onTrash: () => void;
+  onDelete: () => void;
+}) {
+  const v = props.volume;
+  const used = v ? v.total - v.available : 0;
+  const empty = props.items.length === 0;
+  return (
+    <aside className="drawer" aria-label="Basket">
+      <div className="dh">
+        <h2>Basket</h2>
+        <button className="ibtn" aria-label="Close basket" onClick={props.onClose}>
+          <Icon name="x" />
+        </button>
+      </div>
+      {empty ? (
+        <p className="quiet">The basket is empty. Add items with + or ⌘⌫.</p>
+      ) : (
+        <>
+          <div className="big">
+            <Size bytes={props.total} />
+            <span className="u"> in {plural(props.items.length, "item")}</span>
+          </div>
+          {v ? (
+            <div className="proj">
+              <div className="l1">
+                <span>{v.name}</span>
+                <span>
+                  <b>{sizeText(v.available)}</b> free now, <b>{sizeText(v.available + props.total)}</b> after
+                </span>
+              </div>
+              <Capacity volume={v} extra={Math.min(props.total, used)} extraLeft={used - Math.min(props.total, used)} />
+              <p>Items moved to the Trash keep using space until you empty the Trash.</p>
+            </div>
+          ) : null}
+          <div className="blist">
+            {props.items.map((b) => (
+              <div className="bi" key={b.id}>
+                <Icon name={b.kind === "dir" ? "folder" : "file"} />
+                <span className="n">{b.name}</span>
+                <span className="r">
+                  <Size bytes={b.size} />
+                </span>
+                <button
+                  className="rowbtn"
+                  aria-label={`Remove ${b.name} from basket`}
+                  onClick={() => props.onRemove(b)}
+                >
+                  <Icon name="x" />
+                </button>
+                <TailPath className="p" path={tilde(parentPath(b.path), props.home)} />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="dfoot">
+        <button className="btn danger" disabled={empty || props.busy} onClick={props.onDelete}>
+          Delete permanently…
+        </button>
+        <button className="btn primary" disabled={empty || props.busy} onClick={props.onTrash}>
+          Move to Trash
+          <kbd>⌘↩</kbd>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+export interface LastRun {
+  mode: "trash" | "delete";
+  items: Item[];
+  done: Item[];
+  failed: { item: Item; error: string }[];
+  freed: number;
+  /** Free space on the volume before the run. */
+  before: number | null;
+}
+
+export function Done(props: {
+  run: LastRun;
+  volume: Volume | null;
+  busy: boolean;
+  home: string;
+  onRetry: (item: Item) => void;
+  onReveal: (path: string) => void;
+  onOpenTrash: () => void;
+  onClose: () => void;
+}) {
+  const { run, volume: v } = props;
+  const trash = run.mode === "trash";
+  return (
+    <aside className="drawer" aria-label={trash ? "Moved to Trash" : "Deleted"}>
+      <div className="dh">
+        <h2>{trash ? "Moved to Trash" : "Deleted"}</h2>
+        <button className="ibtn" aria-label="Close" onClick={props.onClose}>
+          <Icon name="x" />
+        </button>
+      </div>
+      <div className="done-fig">
+        <div className="big">
+          <Size bytes={run.freed} />
+        </div>
+        <span className="u">{trash ? "in the Trash" : "freed"}</span>
+      </div>
+      <p className="quiet" style={{ marginTop: 2 }}>
+        {formatCount(run.done.length)} of {plural(run.items.length, "item")}
+      </p>
+      {v ? (
+        <div className="proj">
+          <div className="l1">
+            <span>{v.name}</span>
+            <span>
+              <b>{sizeText(v.available)}</b> free
+              {!trash && run.before !== null ? `, was ${sizeText(run.before)}` : ""}
+            </span>
+          </div>
+          {trash ? (
+            <Capacity
+              volume={v}
+              extra={Math.min(run.freed, v.total - v.available)}
+              extraLeft={v.total - v.available - Math.min(run.freed, v.total - v.available)}
+            />
+          ) : (
+            <Capacity volume={v} extra={0} extraLeft={0} />
+          )}
+          {trash ? <p>{sizeText(v.available + run.freed)} free after you empty the Trash.</p> : null}
+        </div>
+      ) : null}
+      <div className="blist">
+        {run.failed.length > 0 ? (
+          <>
+            <div className="panel-h">
+              <h3>{plural(run.failed.length, "item")} failed</h3>
+            </div>
+            {run.failed.map(({ item, error }) => (
+              <div key={item.id}>
+                <div className="bi fail">
+                  <Icon name={item.kind === "dir" ? "folder" : "file"} />
+                  <span className="n">{item.name}</span>
+                  <span className="r">
+                    <Size bytes={item.size} />
+                  </span>
+                  <span />
+                  <span className="p">{error}</span>
+                </div>
+                <div className="bi-acts">
+                  <button className="btn sm" disabled={props.busy} onClick={() => props.onRetry(item)}>
+                    Try again
+                  </button>
+                  <button className="btn sm" onClick={() => props.onReveal(item.path)}>
+                    Reveal in Finder
+                  </button>
+                </div>
+              </div>
+            ))}
+          </>
+        ) : null}
+        {run.done.length > 0 ? (
+          <>
+            <div className={run.failed.length > 0 ? "panel-h gap" : "panel-h"}>
+              <h3>
+                {formatCount(run.done.length)} {trash ? "moved" : "deleted"}
+              </h3>
+            </div>
+            {run.done.map((b) => (
+              <div className="bi" key={b.id}>
+                <Icon name={b.kind === "dir" ? "folder" : "file"} />
+                <span className="n">{b.name}</span>
+                <span className="r">
+                  <Size bytes={b.size} />
+                </span>
+                <span />
+                <TailPath className="p" path={tilde(parentPath(b.path), props.home)} />
+              </div>
+            ))}
+          </>
+        ) : null}
+      </div>
+      <div className="dfoot">
+        {trash ? (
+          <button className="btn lead" onClick={props.onOpenTrash}>
+            Open Trash
+          </button>
+        ) : null}
+        <button className="btn primary" onClick={props.onClose}>
+          Done
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+export function ConfirmDelete(props: { items: Item[]; total: number; onCancel: () => void; onDelete: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => cancel.current?.focus(), []);
+  const n = props.items.length;
+  return (
+    <div className="scrim" onClick={props.onCancel}>
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="dlg-t"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="dlg-t">Delete {n === 1 ? props.items[0].name : `${formatCount(n)} items`} permanently?</h2>
+        <p>
+          {sizeText(props.total)} will be erased now. {n === 1 ? "It won’t" : "These items won’t"} go to the Trash, and
+          you can’t undo this.
+        </p>
+        <ul>
+          {props.items.slice(0, 3).map((b) => (
+            <li key={b.id}>
+              <span>{b.name}</span>
+              <span className="num u">{sizeText(b.size)}</span>
+            </li>
+          ))}
+          {n > 3 ? (
+            <li>
+              <span className="u">and {formatCount(n - 3)} more</span>
+              <span />
+            </li>
+          ) : null}
+        </ul>
+        <div className="bt">
+          <button className="btn" ref={cancel} onClick={props.onCancel}>
+            Cancel
+          </button>
+          <button className="btn danger-fill" onClick={props.onDelete}>
+            Delete permanently
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Shown at most in the popover. */
+const PATHS_SHOWN = 4;
+
+export function FdaPop(props: {
+  count: number;
+  unreadable: Unreadable[];
+  fda: FullDiskAccess;
+  scanName: string;
+  home: string;
+  onClose: () => void;
+  onOpen: () => void;
+}) {
+  const granted = props.fda === "granted";
+  return (
+    <div className="pop" role="dialog" aria-labelledby="fda-t">
+      <h2 id="fda-t">{plural(props.count, "item")} couldn’t be read</h2>
+      <p>
+        {granted
+          ? "leandisk has Full Disk Access, so macOS refused these for another reason. Their sizes are missing from the map."
+          : "macOS keeps these folders private until leandisk has Full Disk Access, so their sizes are missing from the map."}
+      </p>
+      {props.unreadable.length > 0 ? (
+        <div className="paths">
+          {props.unreadable.slice(0, PATHS_SHOWN).map((u) => (
+            <div key={u.path} title={u.error}>
+              {tilde(u.path, props.home)}
+            </div>
+          ))}
+          {props.count > PATHS_SHOWN ? <div>and {formatCount(props.count - PATHS_SHOWN)} more</div> : null}
+        </div>
+      ) : null}
+      {granted ? null : (
+        <ol>
+          <li>Open Privacy &amp; Security, Full Disk Access.</li>
+          <li>Turn on leandisk. macOS asks to quit and reopen it.</li>
+          <li>Scan {props.scanName} again.</li>
+        </ol>
+      )}
+      <div className="bt">
+        <button className="btn" onClick={props.onClose}>
+          {granted ? "Close" : "Not now"}
+        </button>
+        {granted ? null : (
+          <button className="btn primary" onClick={props.onOpen}>
+            Open Full Disk Access settings
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

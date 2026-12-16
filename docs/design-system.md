@@ -27,20 +27,20 @@ by `design/tools/themes.mjs`. The mockup in `design/mockup.html` is the referenc
 The face is the system face (`--font`, San Francisco on macOS). No web fonts: the window is native
 and ships no font files.
 
-| Token | Size | Use it for | Not for |
-| --- | --- | --- | --- |
-| `--fs-title` | 22px | The `h1`: the folder you are in, the screen's name | Anything repeated per row |
-| `--fs-figure` | 28px | The one number that answers the screen: free space, basket total, files found | A second number on the same screen |
-| `--fs-section` | 15px | Panel and drawer headings | Row names |
-| `--fs-body` | 13px | Rows, buttons, menus, fields, tabs | |
-| `--fs-small` | 12px | Table headers, paths, meta under a name, tooltip detail | Anything a user must act on alone |
-| `--fs-tiny` | 11px | Sidebar group labels, shortcut hints, pills | Running text; nothing is smaller |
+| Token          | Size | Use it for                                                                    | Not for                            |
+| -------------- | ---- | ----------------------------------------------------------------------------- | ---------------------------------- |
+| `--fs-title`   | 22px | The `h1`: the folder you are in, the screen's name                            | Anything repeated per row          |
+| `--fs-figure`  | 28px | The one number that answers the screen: free space, basket total, files found | A second number on the same screen |
+| `--fs-section` | 15px | Panel and drawer headings                                                     | Row names                          |
+| `--fs-body`    | 13px | Rows, buttons, menus, fields, tabs                                            |                                    |
+| `--fs-small`   | 12px | Table headers, paths, meta under a name, tooltip detail                       | Anything a user must act on alone  |
+| `--fs-tiny`    | 11px | Sidebar group labels, shortcut hints, pills                                   | Running text; nothing is smaller   |
 
 - Weights: `--weight-regular` for text, `--weight-medium` for buttons, tabs and names,
   `--weight-strong` for the `h1` and figures. No bold inside sentences.
 - `--lh-body` (18px) for every 13px line.
 - Numbers that align in a column use tabular figures (`.num`, `font-variant-numeric:
-  tabular-nums`) and are end-aligned.
+tabular-nums`) and are end-aligned.
 - `--font-mono` is for one thing: the live path in scan progress, where a proportional face would
   make the line jitter as paths change. Paths elsewhere use the text face.
 - Sentence case everywhere. No uppercase letter-spaced labels.
@@ -56,12 +56,12 @@ A 4px base: `--s1` 4, `--s2` 8, `--s3` 12, `--s4` 16, `--s5` 20, `--s6` 24, `--s
 
 ## Shell
 
-| Token | Value | What it is |
-| --- | --- | --- |
-| `--titlebar-h` | 52px | Overlay title bar. Traffic lights at x 20, y 19. The whole strip is the drag region (`data-tauri-drag-region`); controls in it opt out. |
-| `--sidebar-w` | 228px | Disks, places, the FDA hint at the foot. Sits on `--frame`. |
-| `--sheet-inset` | 8px | Gap between the sheet and the window's right and bottom edges. |
-| `--drawer-w` | 400px | The basket drawer, over the sheet's right side. |
+| Token           | Value | What it is                                                                                                                              |
+| --------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--titlebar-h`  | 52px  | Overlay title bar. Traffic lights at x 20, y 19. The whole strip is the drag region (`data-tauri-drag-region`); controls in it opt out. |
+| `--sidebar-w`   | 228px | Disks, places, the FDA hint at the foot. Sits on `--frame`.                                                                             |
+| `--sheet-inset` | 8px   | Gap between the sheet and the window's right and bottom edges.                                                                          |
+| `--drawer-w`    | 400px | The basket drawer, over the sheet's right side.                                                                                         |
 
 The window opens at 1280×800 and is never smaller than 960×600. At the minimum the sunburst's side
 column narrows to 300px and the charts shrink to the space left; the sidebar and title bar do not
@@ -69,13 +69,13 @@ move.
 
 ## Control tiers
 
-| Tier | Token | Height | What lives in it |
-| --- | --- | --- | --- |
-| Bar | `--control-h` | 28px | Buttons, the search field, icon buttons, nav rows, the basket button |
-| Row | (24px) | 24px | Row buttons (add, more), small buttons (`.btn.sm`), segmented control buttons, menu items |
-| List row | `--row-h` | 32px | Every table and list row: list view, largest files, search, sunburst's side list, basket |
-| Tab strip | | 32px | The view tabs under the header |
-| Title bar | `--titlebar-h` | 52px | Back and forward, search, rescan, basket |
+| Tier      | Token          | Height | What lives in it                                                                          |
+| --------- | -------------- | ------ | ----------------------------------------------------------------------------------------- |
+| Bar       | `--control-h`  | 28px   | Buttons, the search field, icon buttons, nav rows, the basket button                      |
+| Row       | (24px)         | 24px   | Row buttons (add, more), small buttons (`.btn.sm`), segmented control buttons, menu items |
+| List row  | `--row-h`      | 32px   | Every table and list row: list view, largest files, search, sunburst's side list, basket  |
+| Tab strip |                | 32px   | The view tabs under the header                                                            |
+| Title bar | `--titlebar-h` | 52px   | Back and forward, search, rescan, basket                                                  |
 
 A 32px row holds 24px controls with 4px air above and below. A 28px control in a 32px row leaves
 2px and the row looks stuffed; that is why tiers are not mixed.
@@ -90,36 +90,36 @@ nested shape takes a smaller radius than the shape that holds it. No pill-shaped
 
 Surfaces step by tone, never by a shadow.
 
-| Token | Use it for |
-| --- | --- |
-| `--frame` | The window frame: title bar and sidebar |
-| `--sheet` | The working surface, and every floating surface |
-| `--raised` | Row hover, notices, the drawer's item cards |
-| `--active` | Pressed buttons, the current nav row |
-| `--select` | The selected row |
-| `--border` | Under the tab strip and table headers; the one outline a button or field has |
-| `--rule` | Between rows; lighter than `--border` |
-| `--control` | Field and empty-state outlines, the hover ring on a list row |
+| Token       | Use it for                                                                   |
+| ----------- | ---------------------------------------------------------------------------- |
+| `--frame`   | The window frame: title bar and sidebar                                      |
+| `--sheet`   | The working surface, and every floating surface                              |
+| `--raised`  | Row hover, notices, the drawer's item cards                                  |
+| `--active`  | Pressed buttons, the current nav row                                         |
+| `--select`  | The selected row                                                             |
+| `--border`  | Under the tab strip and table headers; the one outline a button or field has |
+| `--rule`    | Between rows; lighter than `--border`                                        |
+| `--control` | Field and empty-state outlines, the hover ring on a list row                 |
 
 Ink has three tiers. Every one clears 4.5:1 on `--sheet`, `--frame`, `--raised` and `--select` in
 every theme, so any of them can carry text on any surface.
 
-| Token | Use it for |
-| --- | --- |
-| `--text` | Names, sizes, headings, button labels |
+| Token     | Use it for                                                      |
+| --------- | --------------------------------------------------------------- |
+| `--text`  | Names, sizes, headings, button labels                           |
 | `--muted` | Meta: counts, paths, table headers, inactive tabs, icon buttons |
-| `--faint` | Shortcut hints, the third line of a tooltip |
+| `--faint` | Shortcut hints, the third line of a tooltip                     |
 
 Action colours:
 
-| Token | Use it for | Ink on it |
-| --- | --- | --- |
-| `--accent` | Current tab underline, basket count, a menu item under the pointer, the app mark | `--accent-ink` |
-| `--primary` | The one primary button on a screen (Scan, Move to Trash, Done) | `--primary-ink` |
-| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog | `--negative-ink` |
-| `--positive` | Text for something that worked ("34.8 GB freed") | |
-| `--focus` | The keyboard focus ring, 2px outline | |
-| `--basket` | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume | |
+| Token        | Use it for                                                                       | Ink on it        |
+| ------------ | -------------------------------------------------------------------------------- | ---------------- |
+| `--accent`   | Current tab underline, basket count, a menu item under the pointer, the app mark | `--accent-ink`   |
+| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                   | `--primary-ink`  |
+| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog      | `--negative-ink` |
+| `--positive` | Text for something that worked ("34.8 GB freed")                                 |                  |
+| `--focus`    | The keyboard focus ring, 2px outline                                             |                  |
+| `--basket`   | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume      |                  |
 
 Pills come in three pairs, each a background with its own ink: `--pill-neutral-*` (Read only,
 Reading), `--pill-warning-*` (unreadable folders), `--pill-negative-*` (a failed delete). A pill
@@ -130,18 +130,18 @@ Capacity bars use `--capacity-track` for the whole volume, `--capacity-used` for
 
 ## Controls and their states
 
-| Control | Rest | Hover | Pressed or current | Disabled |
-| --- | --- | --- | --- | --- |
-| `.btn` | `--sheet`, `--border` outline, `--text` | `--raised` | `--active` | 45% opacity |
-| `.btn.ghost` | no fill, `--muted` text | `--raised`, `--text` | `--active` | 45% opacity |
-| `.btn.primary` | `--primary` fill, `--primary-ink` | fill brightened 15% | | 45% opacity |
-| `.btn.danger` | as `.btn`, `--negative` text | `--raised` | `--active` | 45% opacity |
-| `.btn.danger-fill` | `--negative` fill, `--negative-ink` | | | |
-| `.ibtn` (icon) | `--muted` glyph, 28×28 | `--text` 6% over the frame, glyph `--text` | | 40% opacity |
-| `.nav-row` | `--text` | `--text` 5% over `--frame` | `aria-current`: `--active` | |
-| `.tab` | `--muted` | `--text` | `aria-selected`: `--text` and a 2px `--accent` underline | |
-| `.seg` | `--text` 6% track, `--muted` labels | | pressed: `--sheet` with a `--border` ring | |
-| `.rowbtn` | `--muted`, 24×24, radius 5 | `--text` 8% over the row, glyph `--text` | in basket: `--accent` glyph | locked: lock glyph, no button |
+| Control            | Rest                                    | Hover                                      | Pressed or current                                       | Disabled                      |
+| ------------------ | --------------------------------------- | ------------------------------------------ | -------------------------------------------------------- | ----------------------------- |
+| `.btn`             | `--sheet`, `--border` outline, `--text` | `--raised`                                 | `--active`                                               | 45% opacity                   |
+| `.btn.ghost`       | no fill, `--muted` text                 | `--raised`, `--text`                       | `--active`                                               | 45% opacity                   |
+| `.btn.primary`     | `--primary` fill, `--primary-ink`       | fill brightened 15%                        |                                                          | 45% opacity                   |
+| `.btn.danger`      | as `.btn`, `--negative` text            | `--raised`                                 | `--active`                                               | 45% opacity                   |
+| `.btn.danger-fill` | `--negative` fill, `--negative-ink`     |                                            |                                                          |                               |
+| `.ibtn` (icon)     | `--muted` glyph, 28×28                  | `--text` 6% over the frame, glyph `--text` |                                                          | 40% opacity                   |
+| `.nav-row`         | `--text`                                | `--text` 5% over `--frame`                 | `aria-current`: `--active`                               |                               |
+| `.tab`             | `--muted`                               | `--text`                                   | `aria-selected`: `--text` and a 2px `--accent` underline |                               |
+| `.seg`             | `--text` 6% track, `--muted` labels     |                                            | pressed: `--sheet` with a `--border` ring                |                               |
+| `.rowbtn`          | `--muted`, 24×24, radius 5              | `--text` 8% over the row, glyph `--text`   | in basket: `--accent` glyph                              | locked: lock glyph, no button |
 
 Hover tints (`--text` at 5 to 8% over whatever is underneath) are mixed in CSS, not tokens, so they
 follow every theme without a role of their own.
@@ -212,12 +212,12 @@ no chart frames, no shadows on marks.
 
 ## Motion
 
-| Token | Value | Use it for |
-| --- | --- | --- |
-| `--dur-fast` | 120ms | Hover, press, row highlight, chevron turn |
-| `--dur-panel` | 200ms | Drawer, popover, dialog coming in |
-| `--dur-zoom` | 320ms | Sunburst and treemap zooming in and out |
-| `--ease-out` | | All of them |
+| Token         | Value | Use it for                                |
+| ------------- | ----- | ----------------------------------------- |
+| `--dur-fast`  | 120ms | Hover, press, row highlight, chevron turn |
+| `--dur-panel` | 200ms | Drawer, popover, dialog coming in         |
+| `--dur-zoom`  | 320ms | Sunburst and treemap zooming in and out   |
+| `--ease-out`  |       | All of them                               |
 
 Nothing moves at rest. Transform and opacity only. Under `prefers-reduced-motion` every duration is
 0ms and things change in place.
@@ -238,13 +238,13 @@ A theme is one JSON file in `design/themes/` that fills every colour role in
 `design/themes/theme.schema.json`. The window sets `data-theme="<id>"` on `<html>`; with no
 attribute it follows macOS (leandisk-light or leandisk-dark).
 
-| Theme | id | Variant |
-| --- | --- | --- |
-| Leandisk light | `leandisk-light` | light |
-| Leandisk dark | `leandisk-dark` | dark |
-| Gruvbox | `gruvbox` | dark |
-| Nord | `nord` | dark |
-| Vitesse | `vitesse` | light |
+| Theme          | id               | Variant |
+| -------------- | ---------------- | ------- |
+| Leandisk light | `leandisk-light` | light   |
+| Leandisk dark  | `leandisk-dark`  | dark    |
+| Gruvbox        | `gruvbox`        | dark    |
+| Nord           | `nord`           | dark    |
+| Vitesse        | `vitesse`        | light   |
 
 A theme is not a set of preferences; it is a set of numbers that pass. `design/tools/themes.mjs`
 refuses a theme unless:

@@ -21,3 +21,22 @@ export function formatCount(n: number): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
+
+/** A size split into figure and unit, as the window shows it: one decimal, whole megabytes from 100 MB. */
+export function sizeParts(bytes: number): [string, string] {
+  if (bytes >= 1e12) return [(bytes / 1e12).toFixed(1), "TB"];
+  if (bytes >= 1e9) return [(bytes / 1e9).toFixed(1), "GB"];
+  if (bytes >= 1e6) return [(bytes / 1e6).toFixed(bytes >= 1e8 ? 0 : 1), "MB"];
+  if (bytes >= 1e3) return [(bytes / 1e3).toFixed(0), "KB"];
+  return [String(bytes), bytes === 1 ? "byte" : "bytes"];
+}
+
+export function sizeText(bytes: number): string {
+  return sizeParts(bytes).join(" ");
+}
+
+/** "2:05" for 125 seconds. */
+export function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}

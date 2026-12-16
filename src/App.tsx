@@ -1,155 +1,858 @@
-// Bare wiring to exercise the backend; the real interface comes later.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ROOT,
   cancelScan,
   chooseFolder,
   deleteItems,
+  fullDiskAccess,
+  largestFiles,
   listVolumes,
+  nodeInfo,
   nodeView,
   onScanDone,
   onScanProgress,
+  openFullDiskAccessSettings,
+  openPath,
   quickPlaces,
+  reveal,
+  search,
   startScan,
-  type NodeView,
+  type FileRow,
+  type FullDiskAccess,
+  type NodeInfo,
   type Place,
   type ScanDone,
   type ScanProgress,
+  type SearchResult,
+  type Unreadable,
   type Volume,
 } from "./api";
-import { formatBytes, formatCount, plural } from "./format";
+import { Crumbs, Head, Sidebar, Tabs, TitleBar } from "./chrome";
+import { assignHues, forgetScanSizes, readPalette } from "./colour";
+import { ConfirmDelete, Done, FdaPop, Menu, Review, Tip, type LastRun } from "./floating";
+import { formatCount, plural, sizeText } from "./format";
+import { Scanning, Start } from "./screens";
+import type { Ctx, ViewName } from "./store";
+import { useTheme } from "./theme";
+import { baseName, coveredBy, isProtected, link, toItem, type Item, type VNode } from "./tree";
+import { Icon } from "./ui";
+import { FileTable, ListView, SunburstView, TreemapView, type ListRow } from "./views";
+
+type Phase = "start" | "scanning" | "results";
+
+interface Scan {
+  path: string;
+  name: string;
+  started: number;
+  /** Space in use on the volume when the scan started, when the scan covers a whole volume. */
+  used: number | null;
+}
+
+interface Main {
+  key: string;
+  info: NodeInfo;
+  tree: VNode;
+}
+
+/** Views fetch at most this much: rings and treemap levels drawn, and children per folder. */
+const CHART_DEPTH = 4;
+const CHART_MIN_FRACTION = 0.002;
+const CHART_CAP = 40;
+const LIST_CAP = 200;
+const OVERVIEW_DEPTH = 3;
+const OVERVIEW_MIN_FRACTION = 0.0005;
+const FILES_LIMIT = 200;
+const SEARCH_DELAY_MS = 150;
+/** Space outside the scan is mentioned once it passes this share of the space in use. */
+const OUTSIDE_NOTE_SHARE = 0.01;
+
+const GROUPS = {
+  all: { label: "All files", ext: null },
+  video: { label: "Videos", ext: ["mov", "mp4", "m4v", "mkv", "avi"] },
+  disk: { label: "Disk images", ext: ["iso", "dmg", "raw", "sparseimage", "img"] },
+  archive: { label: "Archives", ext: ["zip", "xip", "gz", "tar", "7z", "rar"] },
+} as const;
+type Group = keyof typeof GROUPS;
+
+function volumeOf(path: string, volumes: Volume[]): Volume | null {
+  let best: Volume | null = null;
+  for (const v of volumes) {
+    const inside = v.mountPoint === "/" || path === v.mountPoint || path.startsWith(`${v.mountPoint}/`);
+    if (inside && (!best || v.mountPoint.length > best.mountPoint.length)) best = v;
+  }
+  return best;
+}
+
+function findPath(tree: VNode | null, path: string): VNode | undefined {
+  if (!tree) return undefined;
+  if (tree.path === path) return tree;
+  const prefix = tree.path.endsWith("/") ? tree.path : `${tree.path}/`;
+  if (!path.startsWith(prefix)) return undefined;
+  let node: VNode | undefined = tree;
+  for (const name of path.slice(prefix.length).split("/")) {
+    node = node?.children?.find((c) => c.name === name);
+    if (!node) return undefined;
+  }
+  return node;
+}
 
 export default function App() {
+  const [theme, setTheme, themeKey] = useTheme();
+  const pal = useMemo(() => readPalette(themeKey), [themeKey]);
+
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [fda, setFda] = useState<FullDiskAccess>("unknown");
+  const [phase, setPhase] = useState<Phase>("start");
+  const [scan, setScan] = useState<Scan | null>(null);
   const [progress, setProgress] = useState<ScanProgress | null>(null);
+  const [unreadable, setUnreadable] = useState<Unreadable[]>([]);
   const [done, setDone] = useState<ScanDone | null>(null);
-  const [view, setView] = useState<NodeView | null>(null);
-  const [message, setMessage] = useState("");
-  const generation = useRef(0);
-  // A small folder can finish before startScan returns its generation.
-  const lastDone = useRef<ScanDone | null>(null);
+  const [scannedAt, setScannedAt] = useState<Date | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const report = useCallback((e: unknown) => setMessage(String(e)), []);
+  const [rootId, setRootId] = useState(ROOT);
+  const [back, setBack] = useState<number[]>([]);
+  const [fwd, setFwd] = useState<number[]>([]);
+  const [view, setView] = useState<ViewName>("sunburst");
+  const [chartView, setChartView] = useState<ViewName>("sunburst");
+  const [query, setQuery] = useState("");
+  const [version, setVersion] = useState(0);
+  const [group, setGroup] = useState<Group>("all");
 
-  const refresh = useCallback(() => {
-    nodeView(ROOT, 1, 0, 200).then(setView, report);
-  }, [report]);
+  const [main, setMain] = useState<Main | null>(null);
+  const [overview, setOverview] = useState<{ version: number; tree: VNode } | null>(null);
+  const [listState, setListState] = useState<{ key: string; tree: VNode } | null>(null);
+  const [opened, setOpened] = useState<{ key: string; nodes: Map<number, VNode> }>({ key: "", nodes: new Map() });
+  const [largest, setLargest] = useState<{ key: string; rows: FileRow[] } | null>(null);
+  const [found, setFound] = useState<{ key: string; result: SearchResult } | null>(null);
 
-  const finish = useCallback(
-    (d: ScanDone) => {
-      setDone(d);
-      if (!d.cancelled && !d.error) refresh();
+  const [sel, setSel] = useState<Item | null>(null);
+  const [hover, setHover] = useState<{ item: Item; x?: number; y?: number } | null>(null);
+  const [menu, setMenu] = useState<{ item: Item; x: number; y: number } | null>(null);
+  const [basket, setBasket] = useState<Map<number, Item>>(new Map());
+  const [drawer, setDrawer] = useState<"review" | "done" | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [fdaOpen, setFdaOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [lastRun, setLastRun] = useState<LastRun | null>(null);
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** Events from scans older than this are dropped; generations only grow. */
+  const minGeneration = useRef(0);
+
+  const fail = useCallback((e: unknown) => setNotice(String(e)), []);
+  const run = useCallback(
+    (p: Promise<unknown>) => {
+      p.catch(fail);
     },
-    [refresh],
+    [fail],
   );
 
+  const home = places.find((p) => p.name === "Home")?.path ?? "";
+  const key = `${rootId}:${version}`;
+  const info = main?.key === key ? main.info : null;
+  const tree = main?.key === key ? main.tree : null;
+  const hues = useMemo(() => (tree ? assignHues(tree, pal) : null), [tree, pal]);
+  const scanVolume = scan ? volumeOf(scan.path, volumes) : null;
+  const basketItems = useMemo(() => [...basket.values()], [basket]);
+  const basketSize = basketItems.reduce((s, b) => s + b.size, 0);
+
+  /* ---------- backend events and lists ---------- */
+
+  const refreshVolumes = useCallback(() => {
+    listVolumes().then(setVolumes, fail);
+    fullDiskAccess().then(setFda, fail);
+  }, [fail]);
+
   useEffect(() => {
-    listVolumes().then(setVolumes, report);
-    quickPlaces().then(setPlaces, report);
+    refreshVolumes();
+    quickPlaces().then(setPlaces, fail);
+    window.addEventListener("focus", refreshVolumes);
+    const seen = (g: number) => g >= minGeneration.current;
     const progressOff = onScanProgress((p) => {
-      if (p.generation === generation.current) setProgress(p);
+      if (!seen(p.generation)) return;
+      setProgress(p);
+      if (p.unreadable.length) setUnreadable((u) => [...u, ...p.unreadable]);
     });
     const doneOff = onScanDone((d) => {
-      lastDone.current = d;
-      if (d.generation === generation.current) finish(d);
+      if (!seen(d.generation)) return;
+      minGeneration.current = d.generation + 1;
+      setDone(d);
+      setUnreadable(d.unreadable);
+      if (d.cancelled || d.error) {
+        setPhase("start");
+        setNotice(d.error ? `The scan stopped. ${d.error}` : null);
+        return;
+      }
+      forgetScanSizes();
+      setScannedAt(new Date());
+      setVersion((v) => v + 1);
+      setPhase("results");
+      refreshVolumes();
     });
     return () => {
-      progressOff.then((off) => off(), report);
-      doneOff.then((off) => off(), report);
+      window.removeEventListener("focus", refreshVolumes);
+      progressOff.then((off) => off(), fail);
+      doneOff.then((off) => off(), fail);
     };
-  }, [finish, report]);
+  }, [fail, refreshVolumes]);
 
-  async function scan(path: string) {
-    setProgress(null);
-    setDone(null);
-    setView(null);
-    setMessage("");
-    generation.current = await startScan(path);
-    if (lastDone.current?.generation === generation.current) finish(lastDone.current);
-  }
+  const beginScan = useCallback(
+    (path: string) => {
+      const vol = volumeOf(path, volumes);
+      const whole = vol && vol.mountPoint === path;
+      setScan({
+        path,
+        name: whole ? vol.name : baseName(path),
+        started: Date.now(),
+        used: whole ? vol.total - vol.available : null,
+      });
+      setPhase("scanning");
+      setProgress(null);
+      setUnreadable([]);
+      setDone(null);
+      setNotice(null);
+      setRootId(ROOT);
+      setBack([]);
+      setFwd([]);
+      setView("sunburst");
+      setChartView("sunburst");
+      setQuery("");
+      setSel(null);
+      setHover(null);
+      setMenu(null);
+      setBasket(new Map());
+      setDrawer(null);
+      setLastRun(null);
+      setFdaOpen(false);
+      startScan(path).then((g) => {
+        minGeneration.current = Math.max(minGeneration.current, g);
+      }, fail);
+    },
+    [volumes, fail],
+  );
 
-  async function pickAndScan() {
-    const path = await chooseFolder();
-    if (path) await scan(path);
-  }
+  const scanFolder = useCallback(() => {
+    chooseFolder().then((path) => {
+      if (path) beginScan(path);
+    }, fail);
+  }, [beginScan, fail]);
 
-  async function trash(item: NodeView) {
-    if (!confirm(`Move ${item.name} to the Trash?`)) return;
-    const result = await deleteItems([item.id], false);
-    setMessage(
-      result.failed.length
-        ? result.failed.map((f) => `${f.path}: ${f.error}`).join("\n")
-        : `Freed ${formatBytes(result.freed)}`,
+  /* ---------- data for the views ---------- */
+
+  useEffect(() => {
+    if (phase !== "results") return;
+    let live = true;
+    Promise.all([nodeInfo(rootId), nodeView(rootId, CHART_DEPTH, CHART_MIN_FRACTION, CHART_CAP)]).then(([i, v]) => {
+      if (!live) return;
+      // A deleted folder resolves to its closest remaining parent.
+      if (i.id !== rootId) setRootId(i.id);
+      else setMain({ key: `${rootId}:${version}`, info: i, tree: link(v, i.path) });
+    }, fail);
+    return () => {
+      live = false;
+    };
+  }, [phase, rootId, version, fail]);
+
+  useEffect(() => {
+    if (phase !== "results") return;
+    Promise.all([nodeInfo(ROOT), nodeView(ROOT, OVERVIEW_DEPTH, OVERVIEW_MIN_FRACTION, LIST_CAP)]).then(
+      ([i, v]) => setOverview({ version, tree: link(v, i.path) }),
+      fail,
     );
-    refresh();
+  }, [phase, version, fail]);
+
+  useEffect(() => {
+    if (view !== "list" || !info) return;
+    const k = `${info.id}:${version}`;
+    nodeView(info.id, 1, 0, LIST_CAP).then((v) => setListState({ key: k, tree: link(v, info.path) }), fail);
+  }, [view, info, version, fail]);
+
+  useEffect(() => {
+    if (view !== "largest" || phase !== "results") return;
+    const k = `${rootId}:${version}`;
+    largestFiles(rootId, FILES_LIMIT).then((rows) => setLargest({ key: k, rows }), fail);
+  }, [view, phase, rootId, version, fail]);
+
+  const q = query.trim();
+  useEffect(() => {
+    if (!q || phase !== "results") return;
+    const k = `${rootId}:${version}:${q}`;
+    const t = setTimeout(() => {
+      search(rootId, q, FILES_LIMIT).then((result) => setFound({ key: k, result }), fail);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [q, phase, rootId, version, fail]);
+
+  const listTree = listState?.key === key ? listState.tree : null;
+  const openNodes = useMemo(() => (opened.key === key ? opened.nodes : new Map<number, VNode>()), [opened, key]);
+  const listRows = useMemo(() => {
+    const rows: ListRow[] = [];
+    const add = (nodes: VNode[] | undefined, depth: number) => {
+      for (const n of nodes ?? []) {
+        const open = openNodes.get(n.id);
+        rows.push({ node: n, depth, open: !!open });
+        if (open) add(open.children, depth + 1);
+      }
+    };
+    add(listTree?.children, 0);
+    return rows;
+  }, [listTree, openNodes]);
+
+  const toggleOpen = useCallback(
+    (n: VNode) => {
+      if (openNodes.has(n.id)) {
+        const next = new Map(openNodes);
+        next.delete(n.id);
+        setOpened({ key, nodes: next });
+        return;
+      }
+      nodeView(n.id, 1, 0, LIST_CAP).then((v) => {
+        const node = link(v, n.path, n.parent);
+        setOpened((o) => {
+          const next = new Map(o.key === key ? o.nodes : []);
+          next.set(n.id, node);
+          return { key, nodes: next };
+        });
+      }, fail);
+    },
+    [openNodes, key, fail],
+  );
+
+  const largestRows = useMemo(() => {
+    const rows = largest?.key === key ? largest.rows : null;
+    const ext = GROUPS[group].ext;
+    if (!rows || !ext) return rows;
+    return rows.filter((r) => (ext as readonly string[]).includes(r.name.split(".").pop()?.toLowerCase() ?? ""));
+  }, [largest, key, group]);
+  const results = found?.key === `${key}:${q}` ? found.result : null;
+
+  /* ---------- basket, navigation, item actions ---------- */
+
+  const scanRoot = overview?.tree.path ?? scan?.path ?? "";
+  const locked = useCallback((path: string) => path === scanRoot || isProtected(path, home), [scanRoot, home]);
+  const covered = useCallback((path: string) => coveredBy(path, basket.values()), [basket]);
+
+  const toggle = useCallback(
+    (item: Item) => {
+      if (locked(item.path)) return;
+      setBasket((b) => {
+        const next = new Map(b);
+        if (next.delete(item.id)) return next;
+        if (coveredBy(item.path, b.values())) return b;
+        for (const [id, x] of b) if (x.path.startsWith(`${item.path}/`)) next.delete(id);
+        next.set(item.id, item);
+        return next;
+      });
+    },
+    [locked],
+  );
+
+  const zoom = useCallback(
+    (id: number) => {
+      if (id === rootId) return;
+      setBack((b) => [...b, rootId]);
+      setFwd([]);
+      setRootId(id);
+      setSel(null);
+      setHover(null);
+      if (view === "search") {
+        setQuery("");
+        setView(chartView);
+      }
+    },
+    [rootId, view, chartView],
+  );
+
+  const up = useCallback(() => {
+    const parent = info?.ancestors[info.ancestors.length - 2];
+    if (parent) zoom(parent.id);
+  }, [info, zoom]);
+
+  const goBack = useCallback(() => {
+    const to = back[back.length - 1];
+    if (to === undefined) return;
+    setBack(back.slice(0, -1));
+    setFwd([rootId, ...fwd]);
+    setRootId(to);
+    setSel(null);
+  }, [back, fwd, rootId]);
+
+  const goFwd = useCallback(() => {
+    const to = fwd[0];
+    if (to === undefined) return;
+    setFwd(fwd.slice(1));
+    setBack([...back, rootId]);
+    setRootId(to);
+    setSel(null);
+  }, [back, fwd, rootId]);
+
+  const chooseView = useCallback((v: ViewName) => {
+    setView(v);
+    if (v !== "search") setChartView(v);
+    setSel(null);
+  }, []);
+
+  const typeQuery = useCallback(
+    (text: string) => {
+      setQuery(text);
+      if (text.trim() && view !== "search") setView("search");
+      if (!text.trim() && view === "search") setView(chartView);
+    },
+    [view, chartView],
+  );
+
+  const openPathAt = useCallback(
+    (path: string) => {
+      const node = findPath(overview?.tree ?? null, path);
+      if (node) zoom(node.id);
+      else beginScan(path);
+    },
+    [overview, zoom, beginScan],
+  );
+
+  const ctx: Ctx = {
+    home,
+    pal,
+    hues,
+    root: tree,
+    basket,
+    covered,
+    locked,
+    toggle,
+    sel,
+    select: setSel,
+    hoverId: hover?.item.id ?? null,
+    hover: (item, pos) => setHover(item ? { item, ...pos } : null),
+    menu: (item, pos) => {
+      setHover(null);
+      setSel(item);
+      setMenu({ item, ...pos });
+    },
+    zoom,
+    up,
+    reveal: (path) => run(reveal(path)),
+  };
+
+  /* ---------- deleting ---------- */
+
+  const remove = useCallback(
+    (mode: LastRun["mode"], items: Item[]) => {
+      if (!items.length || busy) return;
+      const before = scanVolume?.available ?? null;
+      setBusy(true);
+      deleteItems(
+        items.map((b) => b.id),
+        mode === "delete",
+      )
+        .then((report) => {
+          const gone = new Set(report.deleted);
+          const errors = new Map(report.failed.map((f) => [f.id, f.error]));
+          const failed = items
+            .filter((b) => errors.has(b.id))
+            .map((item) => ({ item, error: errors.get(item.id) ?? "" }));
+          setLastRun({ mode, items, done: items.filter((b) => gone.has(b.id)), failed, freed: report.freed, before });
+          setBasket(new Map(failed.map(({ item }) => [item.id, item])));
+          setDrawer("done");
+          setConfirming(false);
+          setSel(null);
+          setHover(null);
+          setVersion((v) => v + 1);
+          refreshVolumes();
+        }, fail)
+        .finally(() => setBusy(false));
+    },
+    [busy, scanVolume, fail, refreshVolumes],
+  );
+
+  /* ---------- keyboard ---------- */
+
+  const navItems = useMemo((): Item[] => {
+    if (view === "list") return listRows.map((r) => toItem(r.node));
+    if (view === "largest") return (largestRows ?? []).map(toItem);
+    if (view === "search") return (results?.rows ?? []).map(toItem);
+    return (tree?.children ?? []).map(toItem);
+  }, [view, listRows, largestRows, results, tree]);
+
+  const onKey = (e: KeyboardEvent) => {
+    const cmd = e.metaKey;
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+    const k = e.key;
+    const target = sel;
+    const stop = () => e.preventDefault();
+    if (k === "Escape") {
+      if (confirming) setConfirming(false);
+      else if (menu) setMenu(null);
+      else if (fdaOpen) setFdaOpen(false);
+      else if (drawer) setDrawer(null);
+      else if (query) typeQuery("");
+      else setSel(null);
+      return;
+    }
+    if (confirming) return;
+    if (cmd && k === "f") return (stop(), searchRef.current?.focus());
+    if (cmd && e.shiftKey && k.toLowerCase() === "o") return (stop(), scanFolder());
+    if (cmd && e.shiftKey && k.toLowerCase() === "b") return (stop(), setDrawer(drawer ? null : "review"));
+    if (cmd && k === ".") return (stop(), phase === "scanning" && run(cancelScan()));
+    if (cmd && k === "r" && !e.shiftKey) return (stop(), scan && phase !== "scanning" && beginScan(scan.path));
+    if (cmd && k === "Enter" && drawer === "review") return (stop(), remove("trash", basketItems));
+    if (cmd && e.altKey && k === "Backspace" && drawer === "review" && basketItems.length)
+      return (stop(), setConfirming(true));
+    if (phase !== "results") return;
+    if (cmd && ["1", "2", "3", "4"].includes(k)) {
+      stop();
+      return chooseView((["sunburst", "treemap", "list", "largest"] as const)[Number(k) - 1]);
+    }
+    if (cmd && k === "[") return (stop(), goBack());
+    if (cmd && k === "]") return (stop(), goFwd());
+    if (cmd && k === "ArrowUp") return (stop(), up());
+    if (cmd && k === "Backspace" && target) return (stop(), toggle(target));
+    if (cmd && k === "o" && target) return (stop(), run(openPath(target.path)));
+    if (cmd && e.shiftKey && k.toLowerCase() === "r" && target) return (stop(), run(reveal(target.path)));
+    if (cmd && e.altKey && (k === "c" || k === "ç") && target)
+      return (stop(), run(navigator.clipboard.writeText(target.path)));
+    if (typing || cmd) return;
+    if (k === "Backspace") return (stop(), up());
+    if (k === "ArrowDown" || k === "ArrowUp") {
+      stop();
+      const i = navItems.findIndex((n) => n.id === target?.id);
+      const next = k === "ArrowDown" ? Math.min(i + 1, navItems.length - 1) : Math.max(i - 1, 0);
+      if (navItems[next]) setSel(navItems[next]);
+      return;
+    }
+    if ((k === "ArrowRight" || k === "ArrowLeft") && view === "list" && target) {
+      const row = listRows.find((r) => r.node.id === target.id);
+      if (row && row.node.kind === "dir" && row.node.childCount > 0 && row.open === (k === "ArrowLeft"))
+        toggleOpen(row.node);
+      return;
+    }
+    if (k === "Enter" && target?.kind === "dir") return (stop(), zoom(target.id));
+  };
+  const keyRef = useRef(onKey);
+  useEffect(() => {
+    keyRef.current = onKey;
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest(".menu"))) setMenu(null);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [menu]);
+
+  /* ---------- the sheet ---------- */
+
+  const rootName = (i: NodeInfo) => (i.id === ROOT && scan ? scan.name : i.name);
+  const named = (i: NodeInfo): NodeInfo => ({
+    ...i,
+    name: rootName(i),
+    ancestors: i.ancestors.map((c) => (c.id === ROOT && scan ? { ...c, name: scan.name } : c)),
+  });
+
+  let sheet: ReactNode = null;
+  if (phase === "start") {
+    sheet = (
+      <Start
+        volumes={volumes}
+        places={places}
+        fda={fda}
+        error={notice}
+        home={home}
+        onScan={beginScan}
+        onScanFolder={scanFolder}
+        onOpenFda={() => run(openFullDiskAccessSettings())}
+      />
+    );
+  } else if (phase === "scanning" && scan) {
+    sheet = (
+      <Scanning
+        name={scan.name}
+        used={scan.used}
+        started={scan.started}
+        progress={progress}
+        unreadable={unreadable}
+        pal={pal}
+        home={home}
+        onStop={() => run(cancelScan())}
+        onWhy={() => setFdaOpen(true)}
+      />
+    );
+  } else if (info && tree) {
+    const shown = named(info);
+    const tabs = <Tabs view={view} searching={!!q} onView={chooseView} scannedAt={scannedAt} />;
+    const crumbs = <Crumbs info={shown} self={view === "largest" || view === "search"} onZoom={zoom} />;
+    const rootItem = toItem({ ...shown, name: shown.name });
+    const by = covered(info.path);
+    if (view === "search") {
+      const rows = results?.rows ?? [];
+      const addable = rows.filter((r) => !locked(r.path) && !covered(r.path));
+      sheet = (
+        <>
+          {crumbs}
+          <Head
+            title={`“${q}”`}
+            size={rows.reduce((s, r) => s + r.size, 0)}
+            sub={
+              results
+                ? results.total > 0
+                  ? `${plural(results.total, "match", "matches")} in ${shown.name}`
+                  : `No matches in ${shown.name}`
+                : "Searching…"
+            }
+            acts={
+              <button
+                className="btn"
+                disabled={addable.length === 0}
+                onClick={() =>
+                  setBasket((b) => {
+                    const next = new Map(b);
+                    for (const r of addable) if (!coveredBy(r.path, next.values())) next.set(r.id, toItem(r));
+                    return next;
+                  })
+                }
+              >
+                {addable.length === 0 && (results?.rows.length ?? 0) > 0 ? (
+                  <>
+                    <Icon name="check" />
+                    All in basket
+                  </>
+                ) : (
+                  <>
+                    <Icon name="plus" />
+                    Add {formatCount(addable.length)} to basket
+                  </>
+                )}
+              </button>
+            }
+          />
+          {tabs}
+          <div className="body col">
+            {results && results.total === 0 ? (
+              <div className="empty">
+                <p>
+                  Nothing in {shown.name} is named “{q}”. Search matches names and extensions, not file contents.
+                </p>
+                <button className="btn" onClick={() => typeQuery("")}>
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <FileTable
+                ctx={ctx}
+                rows={rows}
+                query={q}
+                foot={
+                  results && results.total > rows.length ? (
+                    <span>{formatCount(results.total - rows.length)} more below</span>
+                  ) : null
+                }
+              />
+            )}
+          </div>
+        </>
+      );
+    } else {
+      const outside = info.id === ROOT && scan?.used ? Math.max(scan.used - info.size, 0) : 0;
+      const sub = (
+        <>
+          {plural(info.files, "file")}
+          {scan?.used && outside > scan.used * OUTSIDE_NOTE_SHARE
+            ? `. ${sizeText(outside)} of the ${sizeText(scan.used)} in use sits outside the scan, in APFS snapshots, purgeable space and other volumes.`
+            : null}
+        </>
+      );
+      const acts =
+        info.id === ROOT ? null : (
+          <>
+            <button className="btn" onClick={() => run(reveal(info.path))}>
+              <Icon name="reveal" />
+              Reveal in Finder
+            </button>
+            {locked(info.path) ? null : (
+              <button className="btn" disabled={by !== undefined && by.id !== info.id} onClick={() => toggle(rootItem)}>
+                <Icon name={by ? "check" : "plus"} />
+                {by ? "In basket" : "Add folder to basket"}
+              </button>
+            )}
+          </>
+        );
+      sheet = (
+        <>
+          {crumbs}
+          {view === "largest" ? (
+            <Head title="Largest files" />
+          ) : (
+            <Head title={shown.name} size={info.size} sub={sub} acts={acts} />
+          )}
+          {tabs}
+          {view === "sunburst" ? <SunburstView ctx={ctx} tree={{ ...tree, name: shown.name }} info={shown} /> : null}
+          {view === "treemap" ? <TreemapView ctx={ctx} tree={tree} /> : null}
+          {view === "list" && listTree ? (
+            <ListView ctx={ctx} tree={listTree} rows={listRows} onToggle={toggleOpen} />
+          ) : null}
+          {view === "largest" ? (
+            <div className="body col">
+              <div className="toolbar">
+                <div className="seg" role="group" aria-label="File kind">
+                  {(Object.keys(GROUPS) as Group[]).map((g) => (
+                    <button key={g} aria-pressed={group === g} onClick={() => setGroup(g)}>
+                      {GROUPS[g].label}
+                    </button>
+                  ))}
+                </div>
+                <span className="r">
+                  {largestRows
+                    ? `${formatCount(largestRows.length)} largest of ${plural(info.files, "file")}, ${sizeText(largestRows.reduce((s, r) => s + r.size, 0))}`
+                    : ""}
+                </span>
+              </div>
+              <FileTable ctx={ctx} rows={largestRows ?? []} />
+            </div>
+          ) : null}
+        </>
+      );
+    }
   }
 
-  const scanning = progress !== null && done === null;
+  const unreadableCount = done?.errors ?? progress?.errors ?? 0;
+  const menuItem = menu?.item;
+  const menuCover = menuItem ? covered(menuItem.path) : undefined;
 
   return (
-    <main style={{ padding: "36px 16px 16px", fontFamily: "system-ui", fontSize: 13 }}>
-      <h3>Volumes</h3>
-      {volumes.map((v) => (
-        <div key={v.mountPoint}>
-          <button onClick={() => void scan(v.mountPoint).catch(report)} disabled={scanning}>
-            Scan
-          </button>{" "}
-          {v.name} ({v.mountPoint}) {formatBytes(v.total - v.available)} used of {formatBytes(v.total)}
-        </div>
-      ))}
-      <h3>Places</h3>
-      {places.map((p) => (
-        <button key={p.path} onClick={() => void scan(p.path).catch(report)} disabled={scanning}>
-          {p.name}
-        </button>
-      ))}
-      <button onClick={() => void pickAndScan().catch(report)} disabled={scanning}>
-        Choose folder…
-      </button>
+    <div className="win">
+      <div className="drag" data-tauri-drag-region />
+      <Sidebar
+        volumes={volumes}
+        places={places}
+        current={phase === "results" ? (info?.path ?? null) : null}
+        scanning={phase === "scanning" ? (scan?.path ?? null) : null}
+        basketVolume={scanVolume?.mountPoint ?? null}
+        basketSize={basketSize}
+        placeSize={(path) => (overview ? findPath(overview.tree, path)?.size : undefined)}
+        onScan={beginScan}
+        onOpen={openPathAt}
+        onScanFolder={scanFolder}
+        unreadable={phase === "results" ? unreadableCount : 0}
+        fda={fda}
+        onWhy={() => setFdaOpen(true)}
+        theme={theme}
+        onTheme={setTheme}
+      />
+      <TitleBar
+        canBack={back.length > 0}
+        canFwd={fwd.length > 0}
+        onBack={goBack}
+        onFwd={goFwd}
+        query={query}
+        onQuery={typeQuery}
+        searchRef={searchRef}
+        searchable={phase === "results"}
+        canRescan={!!scan && phase !== "scanning"}
+        onRescan={() => scan && beginScan(scan.path)}
+        basketCount={basket.size}
+        basketSize={basketSize}
+        onBasket={() => setDrawer(drawer ? null : "review")}
+      />
+      <main className="sheet">
+        {notice && phase !== "start" ? (
+          <div className="notice neg" role="alert" style={{ marginBottom: "var(--s3)" }}>
+            <Icon name="warn" size={14} />
+            <p>{notice}</p>
+            <button className="btn sm" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+        {sheet}
+      </main>
 
-      {scanning && (
-        <p>
-          {plural(progress.files, "file")}, {formatBytes(progress.bytes)}, {plural(progress.errors, "error")}{" "}
-          <button onClick={() => void cancelScan().catch(report)}>Cancel</button>
-          <br />
-          <small>{progress.current}</small>
-        </p>
-      )}
-      {done && (
-        <p>
-          {done.path}: {plural(done.files, "file")}, {formatBytes(done.bytes)} in {formatCount(done.elapsedMs)} ms
-          {done.cancelled && " (cancelled)"}
-          {done.error && ` (${done.error})`}
-          {done.errors > 0 && `, ${plural(done.errors, "folder")} not readable`}
-        </p>
-      )}
-      {message && <pre>{message}</pre>}
-
-      {view && (
-        <table>
-          <tbody>
-            {view.children?.map((c) => (
-              <tr key={c.id}>
-                <td>{c.kind === "dir" ? "📁" : ""}</td>
-                <td>{c.name}</td>
-                <td style={{ textAlign: "right" }}>{formatBytes(c.size)}</td>
-                <td>
-                  <button onClick={() => void trash(c).catch(report)}>Trash</button>
-                </td>
-              </tr>
-            ))}
-            {view.rest && (
-              <tr>
-                <td />
-                <td>{plural(view.rest.count, "smaller item")}</td>
-                <td style={{ textAlign: "right" }}>{formatBytes(view.rest.size)}</td>
-                <td />
-              </tr>
-            )}
-          </tbody>
-        </table>
-      )}
-    </main>
+      {hover?.x !== undefined && hover.y !== undefined && !menu ? (
+        <Tip item={hover.item} x={hover.x} y={hover.y} home={home} />
+      ) : null}
+      {menu && menuItem ? (
+        <Menu
+          item={menuItem}
+          x={menu.x}
+          y={menu.y}
+          locked={locked(menuItem.path)}
+          inBasket={!!menuCover}
+          coveredByParent={menuCover !== undefined && menuCover.id !== menuItem.id}
+          onOpen={() => {
+            setMenu(null);
+            run(openPath(menuItem.path));
+          }}
+          onReveal={() => {
+            setMenu(null);
+            run(reveal(menuItem.path));
+          }}
+          onToggle={() => {
+            setMenu(null);
+            toggle(menuItem);
+          }}
+          onCopy={() => {
+            setMenu(null);
+            run(navigator.clipboard.writeText(menuItem.path));
+          }}
+        />
+      ) : null}
+      {drawer === "review" ? (
+        <Review
+          items={basketItems}
+          total={basketSize}
+          volume={scanVolume}
+          busy={busy}
+          home={home}
+          onRemove={toggle}
+          onClose={() => setDrawer(null)}
+          onTrash={() => remove("trash", basketItems)}
+          onDelete={() => setConfirming(true)}
+        />
+      ) : null}
+      {drawer === "done" && lastRun ? (
+        <Done
+          run={lastRun}
+          volume={scanVolume}
+          busy={busy}
+          home={home}
+          onRetry={(item) => remove(lastRun.mode, [item])}
+          onReveal={(path) => run(reveal(path))}
+          onOpenTrash={() => run(openPath(`${home}/.Trash`))}
+          onClose={() => {
+            setDrawer(null);
+            setLastRun(null);
+          }}
+        />
+      ) : null}
+      {confirming ? (
+        <ConfirmDelete
+          items={basketItems}
+          total={basketSize}
+          onCancel={() => setConfirming(false)}
+          onDelete={() => remove("delete", basketItems)}
+        />
+      ) : null}
+      {fdaOpen ? (
+        <FdaPop
+          count={unreadableCount}
+          unreadable={unreadable}
+          fda={fda}
+          scanName={scan?.name ?? "the disk"}
+          home={home}
+          onClose={() => setFdaOpen(false)}
+          onOpen={() => {
+            setFdaOpen(false);
+            run(openFullDiskAccessSettings());
+          }}
+        />
+      ) : null}
+    </div>
   );
 }
