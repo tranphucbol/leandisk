@@ -40,3 +40,13 @@ children with globs as above.
 | Both differ from Finder                                                                    | Finder shows logical length, not allocated blocks; not a bug                                                        |
 
 Record the numbers (files, KiB, elapsed for both tools) when a plan asks for evidence.
+
+## Against the volume's used space
+
+`df -k /System/Volumes/Data` (or `diskutil apfs list`) counts each block once. The scan and `du`
+count every APFS clone in full, so on a disk with clones both can exceed the volume's used space
+by a lot: on the reference Mac (2026-12-17) `/` scanned to 676.9 GB of blocks while the Data volume
+used 427.1 GB, and 235 GB of the excess was 153 clones of Google Chrome.app in
+`/private/var/folders/*/*/X/com.google.Chrome.code_sign_clone`, whose private (unshared) size was
+1.4 MB. A clone made with `cp -c` shows the effect on a throwaway folder: `du` and the scan double,
+`df` does not move.

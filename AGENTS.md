@@ -46,7 +46,8 @@ on a throwaway folder.
 Most of a session's tokens go to finding code, not changing it.
 
 - Map unfamiliar code with one `explore` subagent using the brief below.
-- Read a file whole when it fits one read.
+- Read a file whole when it fits one read. The largest are `src/app.css` (1582 lines) and
+  `src/App.tsx` (868 lines).
 - Send independent reads and searches in one turn.
 - Find a spot with `grep -n` and context lines, not `sed -n` windows.
 - Do not re-read a file unchanged since you last read it, even after compression.
@@ -62,10 +63,20 @@ Read only; return a list, no advice.
 
 ```text
 src/                            the window (React 19, TypeScript, Vite)
+  main.tsx                      React entry; loads design/tokens.css and app.css
+  App.tsx                       the window's state: scan, zoom, basket, delete, and which screen shows
   api.ts                        typed wrappers for every command and event; types mirror the Rust JSON
-  format.ts                     bytes and counts for display
-  App.tsx                       bare wiring to exercise the backend; the designed UI replaces it
-  main.tsx                      React entry
+  screens.tsx                   Start (volumes, places) and Scanning screens
+  chrome.tsx                    sidebar, title bar, breadcrumbs, view tabs, section head
+  views.tsx                     sunburst, treemap, list, largest files and search views
+  floating.tsx                  tooltip, context menu, basket review, confirm, done, Full Disk Access
+  ui.tsx                        icons and small shared pieces (size, highlighted match, tail path)
+  store.ts                      view names, the context passed to views, box measuring
+  tree.ts                       fetched view nodes, basket items, path helpers, treemap layout
+  colour.ts                     chart colours mixed from the theme's CSS custom properties
+  theme.ts                      theme list from design/themes/index.json and the chosen theme
+  format.ts                     bytes, counts and times for display
+  app.css                       the window's styles, written against the design tokens
 src-tauri/                      the Rust side (crate leandisk_lib)
   src/lib.rs                    builder: dialog plugin, AppState, command registration
   src/commands.rs               AppState, every #[tauri::command], scan events, delete_from
