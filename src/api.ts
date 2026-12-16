@@ -1,6 +1,7 @@
 // Typed wrappers for the Rust commands and events. Shapes mirror src-tauri/src (camelCase JSON).
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 
 export type Kind = "dir" | "file" | "link" | "other";
 
@@ -106,6 +107,9 @@ export const ROOT = 0;
 export const listVolumes = () => invoke<Volume[]>("list_volumes");
 export const quickPlaces = () => invoke<Place[]>("quick_places");
 
+/** The folder the user picked, or null when they closed the panel. */
+export const chooseFolder = () => open({ directory: true, multiple: false });
+
 /** Returns the scan's generation; events from older scans carry a smaller one. */
 export const startScan = (path: string) => invoke<number>("start_scan", { path });
 export const cancelScan = () => invoke<void>("cancel_scan");
@@ -114,8 +118,7 @@ export const cancelScan = () => invoke<void>("cancel_scan");
 export const nodeView = (id: number, depth: number, minFraction: number, cap: number) =>
   invoke<NodeView>("node_view", { id, depth, minFraction, cap });
 export const nodeInfo = (id: number) => invoke<NodeInfo>("node_info", { id });
-export const largestFiles = (under: number, limit: number) =>
-  invoke<FileRow[]>("largest_files", { under, limit });
+export const largestFiles = (under: number, limit: number) => invoke<FileRow[]>("largest_files", { under, limit });
 /** `.mp4` or `*.mp4` matches the name's end; anything else is a case-insensitive substring. */
 export const search = (under: number, query: string, limit: number) =>
   invoke<SearchResult>("search", { under, query, limit });

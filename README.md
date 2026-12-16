@@ -16,9 +16,12 @@ bun run tauri dev
 ## Check
 
 ```sh
-(cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
-bun run build
+bun run check
 ```
+
+It runs Prettier, ESLint, `tsc` and Vite, then `cargo fmt --check`, clippy and `cargo test`
+(`scripts/check.sh`). Contributor and agent rules are in `AGENTS.md`; design decisions in
+`docs/decisions/`.
 
 Compare the scanner with `du` on a real folder:
 

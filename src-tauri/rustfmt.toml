@@ -1,0 +1,3 @@
+# rustfmt's defaults for the 2024 edition, stated so a bare `rustfmt` in an editor agrees with
+# `cargo fmt`, which reads the edition from Cargo.toml.
+style_edition = "2024"

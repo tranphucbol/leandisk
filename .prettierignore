@@ -1,0 +1,9 @@
+**/node_modules/
+dist/
+bun.lock
+# The Rust tree is formatted by `cargo fmt`; target/ and gen/ are build output.
+src-tauri/
+# The designer session owns design/ and formats it with its own tools.
+design/
+# Plans are working documents and stay local (decision 001).
+docs/plans/

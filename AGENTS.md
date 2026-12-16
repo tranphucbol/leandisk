@@ -1,0 +1,164 @@
+# leandisk - Agent Guidelines
+
+leandisk is a macOS-only desktop app that shows what fills a disk and lets the user clear it the
+way DaisyDisk does: scan a volume or folder, browse the sizes, collect items in a basket, review
+it, and delete it all at once, to the Trash by default.
+
+It is a Tauri 2 app. Rust in `src-tauri/` scans in parallel, keeps the result as an arena tree,
+lists volumes and deletes; the window in `src/` is React, TypeScript and Vite, run with bun, and
+reaches Rust only through the commands and events wrapped in `src/api.ts` (decision 003).
+
+## Commands
+
+Put cargo on the PATH first: `export PATH="$HOME/.cargo/bin:$PATH"`.
+
+- `bun install` - install the window's dependencies (bun version in `.bun-version`).
+- `bun run tauri dev` - run the app with hot reload; Vite serves on port 1420.
+- `bun run build` - type-check (`tsc`) and bundle the window into `dist/`.
+- `bun run lint` / `bun run lint:fix` - ESLint with type-aware rules on `src/`.
+- `bun run format` / `bun run format:check` - Prettier on everything but `src-tauri/` and `design/`.
+- `bun run tauri build --debug --no-bundle` - debug binary at `src-tauri/target/debug/leandisk`.
+- `bun run tauri build` - release `.app` and `.dmg` under `src-tauri/target/release/bundle/`.
+- `bun run check` - the whole Verify set below, in order, stopping at the first failure.
+
+In `src-tauri/`:
+
+- `cargo test` - unit tests for the scanner, tree, volumes and delete (temp dirs only).
+- `cargo clippy --all-targets -- -D warnings` - lint; warnings fail.
+- `cargo fmt` / `cargo fmt --check` - format (`style_edition = "2024"`).
+- `cargo run --release --example scan -- <folder> [--children]` - scan totals without the window,
+  to compare with `du -skx` (the local-testing skill says how to read a difference).
+
+## Verify
+
+Run all six before considering a change done: `bun run format:check`, `bun run lint`,
+`bun run build`, and in `src-tauri/` `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`cargo test`. `bun run check` runs them in that order.
+
+Never mark work done without a clean `bun run check`. A change to scanning or deleting also needs
+its live check from `.agents/skills/local-testing/SKILL.md`: totals against `du -skx`, or a delete
+on a throwaway folder.
+
+## Working efficiently
+
+Most of a session's tokens go to finding code, not changing it.
+
+- Map unfamiliar code with one `explore` subagent using the brief below.
+- Read a file whole when it fits one read.
+- Send independent reads and searches in one turn.
+- Find a spot with `grep -n` and context lines, not `sed -n` windows.
+- Do not re-read a file unchanged since you last read it, even after compression.
+
+```text
+Map for <plan or task>. For each claim below, return file:line and one line on what is there:
+<claims, one per line>
+Also list the functions, tests and fixtures the change will touch, with file:line.
+Read only; return a list, no advice.
+```
+
+## Layout
+
+```text
+src/                            the window (React 19, TypeScript, Vite)
+  api.ts                        typed wrappers for every command and event; types mirror the Rust JSON
+  format.ts                     bytes and counts for display
+  App.tsx                       bare wiring to exercise the backend; the designed UI replaces it
+  main.tsx                      React entry
+src-tauri/                      the Rust side (crate leandisk_lib)
+  src/lib.rs                    builder: dialog plugin, AppState, command registration
+  src/commands.rs               AppState, every #[tauri::command], scan events, delete_from
+  src/scan.rs                   parallel scanner on its own rayon pool, Progress counters
+  src/tree.rs                   arena Tree: views, info, largest files, search, removal
+  src/volumes.rs                mounted volumes (sysinfo) and quick places
+  src/error.rs                  Error enum, serialized to the window as a string
+  examples/scan.rs              command-line scan for comparing with du
+  capabilities/default.json     window permissions (core, start dragging, dialog open)
+  tauri.conf.json               window size, overlay title bar, bundle targets
+docs/decisions/                 decision records, indexed in README.md
+docs/plans/                     TEMPLATE.md only; plans stay local
+design/                         designer's mockups and theme tokens (design/themes/)
+scripts/check.sh                the Verify set, run by `bun run check`
+.agents/skills/local-testing/   how to run, check totals and check deletes locally
+```
+
+## Conventions
+
+- Read `docs/decisions/` before changing what it covers: platform reach (002), the Tauri and React
+  split (003), the tree model (004), how a size is counted (005), how deletion works (006). A new
+  durable choice gets the next-numbered record from `docs/decisions/TEMPLATE.md`, listed in the
+  index, stating what it costs.
+- `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
+  or a list row to the window; a colour is a token from `design/themes/` and never a hex.
+- macOS facilities are called directly, with no `cfg` branches or fallbacks for other platforms
+  (decision 002).
+- The window touches the disk only through `src/api.ts`; ESLint refuses `node:*` imports in `src/`.
+  A command or event that changes shape in `src-tauri/src/commands.rs` changes `src/api.ts` in the
+  same edit, since neither compiler sees the other side.
+- Commands and events serialize with `#[serde(rename_all = "camelCase")]`; the TypeScript types use
+  the same names.
+- The tree never crosses the bridge whole: a new view is a command that returns a capped slice and
+  folds the remainder into `rest` (decisions 003, 004).
+- A size is `st_blocks * 512` on the scan root's device, hard links counted once; keep totals equal
+  to `du -skx` on the same folder (decision 005).
+- Nothing is deleted except through `delete_from`, which drops the root and nested ids, refuses the
+  scan root, and reports each item on its own (decision 006). Its guards fail closed: no tree, an
+  unknown id or the root path deletes nothing. Tests delete only inside temp dirs.
+- No magic literals: intervals, caps and paths are named constants at module scope (`PROGRESS_EVERY`
+  in `src-tauri/src/commands.rs`, `MAX_ERROR_SAMPLES` and `DATA_VOLUME` in `src-tauri/src/scan.rs`).
+- `unsafe` is forbidden (`[lints.rust]` in `src-tauri/Cargo.toml`).
+- Formatting is the tools' job: `cargo fmt` for Rust, Prettier (`.prettierrc.json`) for the rest.
+
+New and changed code also follows these; existing code is not rewritten to meet them unless the
+task is about it.
+
+Errors:
+
+- Errors say what failed and on which path, and keep their cause: Rust returns `Error` from
+  `src-tauri/src/error.rs` with `?`, never `unwrap` or `expect` outside tests and one-time setup
+  (the app builder, the scan pool); a scan or delete failure on one entry is counted and reported,
+  never swallowed and never fatal to the rest.
+- Every promise in `src/` is awaited, returned, or ends in `.catch` that shows the error; ESLint's
+  `no-floating-promises` and `no-misused-promises` enforce it.
+
+Concurrency and resources:
+
+- A sync `#[tauri::command]` runs on the main thread, so only quick calls stay sync (`reveal` waits
+  for `open`). A scan runs on its own thread and rayon pool, a delete on `spawn_blocking`. Results
+  from an old scan are dropped by comparing generations (`AppState.generation`), not by timing.
+- Locks are held for the shortest scope and never across file system calls.
+
+Config and secrets:
+
+- The app has no secrets and no network; new capabilities in `src-tauri/capabilities/default.json`
+  are the minimum the feature needs.
+
+Tests:
+
+- Rust tests are named `given_x_when_y_then_z` and build their fixtures in a `tempfile` dir.
+- No test reads, trashes or deletes a path outside its own temp dir, and nothing touches the Trash
+  in `cargo test`.
+
+## Code comments
+
+Default to none. Write one only if a reader would otherwise make a worse decision.
+
+Never restate the code, narrate steps, describe the change (that is the commit message), or leave
+banners, commented-out code, or TODOs without a link.
+
+Do explain why, especially why the simpler approach fails; state invariants the types cannot; cite
+sources for magic values and workarounds; doc-comment exported API only. Prefer a better name or a
+named constant over a comment.
+
+## Documentation
+
+- `docs/decisions/` records durable decisions. Start from `docs/decisions/TEMPLATE.md` when a
+  meaningful alternative exists or a future reader would otherwise reopen the choice, claim the next
+  number when you start, and add the row to `docs/decisions/README.md`. Records are append-only: a
+  changed ruling is a new record whose status reverses the old one.
+- `docs/plans/` holds implementation plans. Start from `docs/plans/TEMPLATE.md`. A plan is done when
+  its phases are green and its Live test section is filled in with evidence in `docs/evidence/NNN/`.
+  Plans and evidence stay out of git; never commit them (decision 001).
+- `docs/design-system.md` and `design/` belong to the design work: tokens, themes and mockups. Code
+  follows them; changes to them go through the designer.
+- `.agents/skills/local-testing/` is how to run and check the app locally; update it when a command,
+  a build output or a check changes.

@@ -1,0 +1,22 @@
+# Decisions
+
+Architecture decision records. One file per decision, numbered, never renumbered. A decision that is
+later reversed keeps its file and gains a status pointing at the record that reversed it.
+
+A record is written when a meaningful alternative existed, or when a future reader would otherwise
+reopen the choice. A ruling with no live alternative belongs in the diff, not here.
+
+Status is one of `Proposed`, `Accepted`, `Rejected`, `Reversed by NNN`, `Superseded by NNN`; an
+accepted record a later one narrows reads `Accepted. Amended by NNN`. Claim the next number when a
+record is started, not when it is merged. Name the file `NNN-the-claim-in-kebab-case.md`.
+
+Code, plans and other docs cite a record as `(decision NNN)` next to the rule it explains.
+
+| #   | Decision                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------- |
+| 001 | [Decisions and plans live in docs](001-decisions-and-plans-live-in-docs.md)                                         |
+| 002 | [leandisk is a macOS-only app](002-leandisk-is-a-macos-only-app.md)                                                 |
+| 003 | [Tauri 2 with a React, TypeScript and Vite window](003-tauri-2-with-a-react-window.md)                              |
+| 004 | [The scan result is an arena tree with u32 ids](004-the-scan-result-is-an-arena-tree.md)                            |
+| 005 | [A scan counts allocated blocks on one device, hardlinks once](005-a-scan-counts-allocated-blocks-on-one-device.md) |
+| 006 | [Deletion goes through a basket to the Trash](006-deletion-goes-through-a-basket-to-the-trash.md)                   |

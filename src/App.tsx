@@ -1,8 +1,9 @@
 // Bare wiring to exercise the backend; the real interface comes later.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ROOT,
   cancelScan,
+  chooseFolder,
   deleteItems,
   listVolumes,
   nodeView,
@@ -29,9 +30,23 @@ export default function App() {
   // A small folder can finish before startScan returns its generation.
   const lastDone = useRef<ScanDone | null>(null);
 
+  const report = useCallback((e: unknown) => setMessage(String(e)), []);
+
+  const refresh = useCallback(() => {
+    nodeView(ROOT, 1, 0, 200).then(setView, report);
+  }, [report]);
+
+  const finish = useCallback(
+    (d: ScanDone) => {
+      setDone(d);
+      if (!d.cancelled && !d.error) refresh();
+    },
+    [refresh],
+  );
+
   useEffect(() => {
-    listVolumes().then(setVolumes, (e) => setMessage(String(e)));
-    quickPlaces().then(setPlaces, (e) => setMessage(String(e)));
+    listVolumes().then(setVolumes, report);
+    quickPlaces().then(setPlaces, report);
     const progressOff = onScanProgress((p) => {
       if (p.generation === generation.current) setProgress(p);
     });
@@ -40,19 +55,10 @@ export default function App() {
       if (d.generation === generation.current) finish(d);
     });
     return () => {
-      progressOff.then((off) => off());
-      doneOff.then((off) => off());
+      progressOff.then((off) => off(), report);
+      doneOff.then((off) => off(), report);
     };
-  }, []);
-
-  function finish(d: ScanDone) {
-    setDone(d);
-    if (!d.cancelled && !d.error) refresh();
-  }
-
-  function refresh() {
-    nodeView(ROOT, 1, 0, 200).then(setView, (e) => setMessage(String(e)));
-  }
+  }, [finish, report]);
 
   async function scan(path: string) {
     setProgress(null);
@@ -63,13 +69,18 @@ export default function App() {
     if (lastDone.current?.generation === generation.current) finish(lastDone.current);
   }
 
+  async function pickAndScan() {
+    const path = await chooseFolder();
+    if (path) await scan(path);
+  }
+
   async function trash(item: NodeView) {
     if (!confirm(`Move ${item.name} to the Trash?`)) return;
-    const report = await deleteItems([item.id], false);
+    const result = await deleteItems([item.id], false);
     setMessage(
-      report.failed.length
-        ? report.failed.map((f) => `${f.path}: ${f.error}`).join("\n")
-        : `Freed ${formatBytes(report.freed)}`,
+      result.failed.length
+        ? result.failed.map((f) => `${f.path}: ${f.error}`).join("\n")
+        : `Freed ${formatBytes(result.freed)}`,
     );
     refresh();
   }
@@ -81,7 +92,7 @@ export default function App() {
       <h3>Volumes</h3>
       {volumes.map((v) => (
         <div key={v.mountPoint}>
-          <button onClick={() => scan(v.mountPoint)} disabled={scanning}>
+          <button onClick={() => void scan(v.mountPoint).catch(report)} disabled={scanning}>
             Scan
           </button>{" "}
           {v.name} ({v.mountPoint}) {formatBytes(v.total - v.available)} used of {formatBytes(v.total)}
@@ -89,15 +100,18 @@ export default function App() {
       ))}
       <h3>Places</h3>
       {places.map((p) => (
-        <button key={p.path} onClick={() => scan(p.path)} disabled={scanning}>
+        <button key={p.path} onClick={() => void scan(p.path).catch(report)} disabled={scanning}>
           {p.name}
         </button>
       ))}
+      <button onClick={() => void pickAndScan().catch(report)} disabled={scanning}>
+        Choose folder…
+      </button>
 
       {scanning && (
         <p>
           {plural(progress.files, "file")}, {formatBytes(progress.bytes)}, {plural(progress.errors, "error")}{" "}
-          <button onClick={() => cancelScan()}>Cancel</button>
+          <button onClick={() => void cancelScan().catch(report)}>Cancel</button>
           <br />
           <small>{progress.current}</small>
         </p>
@@ -121,7 +135,7 @@ export default function App() {
                 <td>{c.name}</td>
                 <td style={{ textAlign: "right" }}>{formatBytes(c.size)}</td>
                 <td>
-                  <button onClick={() => trash(c)}>Trash</button>
+                  <button onClick={() => void trash(c).catch(report)}>Trash</button>
                 </td>
               </tr>
             ))}

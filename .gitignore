@@ -29,3 +29,14 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# plans and live-test evidence stay local (decision 001)
+docs/plans/*
+!docs/plans/TEMPLATE.md
+docs/evidence/
+
+# MR/PR description drafts, one per branch
+gdb/
+
+# TypeScript incremental build info
+*.tsbuildinfo
