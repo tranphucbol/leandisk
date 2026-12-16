@@ -1,0 +1,390 @@
+//! What the window can call. Arguments and results cross the bridge as camelCase JSON.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use parking_lot::{Mutex, RwLock};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::error::{Error, Result};
+use crate::scan::{self, Progress};
+use crate::tree::{FileRow, NodeInfo, NodeView, SearchResult, Tree};
+use crate::volumes::{self, Place, Volume};
+
+const PROGRESS_EVERY: Duration = Duration::from_millis(120);
+const FULL_DISK_ACCESS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+
+pub type SharedTree = Arc<RwLock<Option<Tree>>>;
+
+struct ScanHandle {
+    generation: u64,
+    progress: Arc<Progress>,
+}
+
+#[derive(Default)]
+pub struct AppState {
+    tree: SharedTree,
+    scan: Mutex<Option<ScanHandle>>,
+    generation: AtomicU64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScanProgress {
+    generation: u64,
+    files: u64,
+    dirs: u64,
+    bytes: u64,
+    errors: u64,
+    current: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScanDone {
+    generation: u64,
+    path: String,
+    files: u64,
+    dirs: u64,
+    bytes: u64,
+    errors: u64,
+    error_samples: Vec<String>,
+    elapsed_ms: u64,
+    cancelled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+impl ScanProgress {
+    fn read(generation: u64, p: &Progress) -> ScanProgress {
+        ScanProgress {
+            generation,
+            files: p.files.load(Ordering::Relaxed),
+            dirs: p.dirs.load(Ordering::Relaxed),
+            bytes: p.bytes.load(Ordering::Relaxed),
+            errors: p.errors.load(Ordering::Relaxed),
+            current: p.current.lock().clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Failed {
+    pub id: u32,
+    pub path: String,
+    pub error: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeleteReport {
+    pub deleted: Vec<u32>,
+    pub failed: Vec<Failed>,
+    pub freed: u64,
+}
+
+#[tauri::command]
+pub fn list_volumes() -> Result<Vec<Volume>> {
+    volumes::list_volumes()
+}
+
+#[tauri::command]
+pub fn quick_places() -> Vec<Place> {
+    volumes::quick_places()
+}
+
+/// Starts a scan and returns its generation; events carry it so the window can drop stale ones.
+#[tauri::command]
+pub fn start_scan(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<u64> {
+    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let progress = Arc::new(Progress::default());
+    if let Some(old) = state.scan.lock().replace(ScanHandle {
+        generation,
+        progress: progress.clone(),
+    }) {
+        old.progress.cancel.store(true, Ordering::Relaxed);
+    }
+    *state.tree.write() = None;
+
+    std::thread::Builder::new()
+        .name(format!("scan-{generation}"))
+        .spawn(move || run_scan(app, generation, PathBuf::from(path), progress))
+        .map_err(Error::Io)?;
+    Ok(generation)
+}
+
+fn run_scan(app: AppHandle, generation: u64, path: PathBuf, progress: Arc<Progress>) {
+    let started = Instant::now();
+    let finished = Arc::new(AtomicBool::new(false));
+    let ticker = {
+        let (app, progress, finished) = (app.clone(), progress.clone(), finished.clone());
+        std::thread::spawn(move || {
+            while !finished.load(Ordering::Relaxed) {
+                std::thread::sleep(PROGRESS_EVERY);
+                let _ = app.emit("scan-progress", ScanProgress::read(generation, &progress));
+            }
+        })
+    };
+
+    let result = scan::scan(&path, &progress);
+    let state = app.state::<AppState>();
+    let mut root = path.to_string_lossy().into_owned();
+    let mut error = None;
+    match result {
+        Ok(scanned) => {
+            root = scanned.root.to_string_lossy().into_owned();
+            if !progress.cancelled() {
+                let tree = Tree::from_built(generation, scanned.root, scanned.built, scanned.nodes);
+                let mut slot = state.tree.write();
+                if state.generation.load(Ordering::SeqCst) == generation {
+                    *slot = Some(tree);
+                }
+            }
+        }
+        Err(err) => error = Some(err.to_string()),
+    }
+    finished.store(true, Ordering::Relaxed);
+    let _ = ticker.join();
+
+    let cancelled = progress.cancelled() || state.generation.load(Ordering::SeqCst) != generation;
+    {
+        let mut slot = state.scan.lock();
+        if slot.as_ref().is_some_and(|h| h.generation == generation) {
+            *slot = None;
+        }
+    }
+    let p = ScanProgress::read(generation, &progress);
+    let _ = app.emit(
+        "scan-done",
+        ScanDone {
+            generation,
+            path: root,
+            files: p.files,
+            dirs: p.dirs,
+            bytes: p.bytes,
+            errors: p.errors,
+            error_samples: progress.error_samples.lock().clone(),
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            cancelled,
+            error,
+        },
+    );
+}
+
+#[tauri::command]
+pub fn cancel_scan(state: State<'_, AppState>) {
+    if let Some(handle) = state.scan.lock().as_ref() {
+        handle.progress.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+fn with_tree<T>(state: &AppState, f: impl FnOnce(&Tree) -> Result<T>) -> Result<T> {
+    let guard = state.tree.read();
+    let tree = guard.as_ref().ok_or(Error::NoScan)?;
+    f(tree)
+}
+
+/// `minFraction` of the viewed node's size is the smallest slice shown on its own.
+#[tauri::command]
+pub async fn node_view(
+    state: State<'_, AppState>,
+    id: u32,
+    depth: u32,
+    min_fraction: f64,
+    cap: usize,
+) -> Result<NodeView> {
+    with_tree(&state, |tree| {
+        let id = tree.resolve(id)?;
+        let min_size = (tree.size(id) as f64 * min_fraction.max(0.0)) as u64;
+        tree.view(id, depth, min_size, cap)
+    })
+}
+
+#[tauri::command]
+pub async fn node_info(state: State<'_, AppState>, id: u32) -> Result<NodeInfo> {
+    with_tree(&state, |tree| tree.info(id))
+}
+
+#[tauri::command]
+pub async fn largest_files(
+    state: State<'_, AppState>,
+    under: u32,
+    limit: usize,
+) -> Result<Vec<FileRow>> {
+    with_tree(&state, |tree| tree.largest_files(under, limit))
+}
+
+#[tauri::command]
+pub async fn search(
+    state: State<'_, AppState>,
+    under: u32,
+    query: String,
+    limit: usize,
+) -> Result<SearchResult> {
+    with_tree(&state, |tree| tree.search(under, &query, limit))
+}
+
+fn open(args: &[&str]) -> Result<()> {
+    let status = Command::new("open").args(args).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::Msg(format!(
+            "open {} failed: {status}",
+            args.join(" ")
+        )))
+    }
+}
+
+#[tauri::command]
+pub fn reveal(path: String) -> Result<()> {
+    open(&["-R", &path])
+}
+
+#[tauri::command]
+pub fn open_path(path: String) -> Result<()> {
+    open(&[&path])
+}
+
+#[tauri::command]
+pub fn open_full_disk_access_settings() -> Result<()> {
+    open(&[FULL_DISK_ACCESS])
+}
+
+#[tauri::command]
+pub async fn delete_items(
+    state: State<'_, AppState>,
+    ids: Vec<u32>,
+    permanent: bool,
+) -> Result<DeleteReport> {
+    let tree = state.tree.clone();
+    tauri::async_runtime::spawn_blocking(move || delete_from(&tree, &ids, permanent))
+        .await
+        .map_err(|e| Error::Msg(e.to_string()))?
+}
+
+/// Deletes the basket and drops what went from the tree, unless a newer scan replaced it meanwhile.
+pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<DeleteReport> {
+    let (generation, root, items) = {
+        let guard = tree.read();
+        let tree = guard.as_ref().ok_or(Error::NoScan)?;
+        let items: Vec<(u32, PathBuf, u64)> = tree
+            .top_level(ids)
+            .into_iter()
+            .map(|id| (id, tree.path(id), tree.size(id)))
+            .collect();
+        (tree.generation, tree.root_path().to_path_buf(), items)
+    };
+
+    let mut trash = trash::TrashContext::default();
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        // The Finder method asks for Automation permission and plays a sound per file.
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    let mut report = DeleteReport {
+        deleted: Vec::new(),
+        failed: Vec::new(),
+        freed: 0,
+    };
+    for (id, path, size) in items {
+        let outcome = if path == root {
+            Err("the scanned folder itself is never deleted".to_owned())
+        } else if permanent {
+            remove(&path).map_err(|e| e.to_string())
+        } else {
+            trash.delete(&path).map_err(|e| e.to_string())
+        };
+        match outcome {
+            Ok(()) => {
+                report.deleted.push(id);
+                report.freed += size;
+            }
+            Err(error) => report.failed.push(Failed {
+                id,
+                path: path.to_string_lossy().into_owned(),
+                error,
+            }),
+        }
+    }
+
+    let mut guard = tree.write();
+    if let Some(tree) = guard.as_mut()
+        && tree.generation == generation
+    {
+        tree.remove(&report.deleted);
+    }
+    Ok(report)
+}
+
+fn remove(path: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path)?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree::ROOT;
+
+    fn scanned(root: &Path) -> SharedTree {
+        let s = scan::scan(root, &Progress::default()).unwrap();
+        Arc::new(RwLock::new(Some(Tree::from_built(
+            1, s.root, s.built, s.nodes,
+        ))))
+    }
+
+    fn id_of(tree: &SharedTree, name: &str) -> u32 {
+        let guard = tree.read();
+        let t = guard.as_ref().unwrap();
+        (0..t.node_count() as u32)
+            .find(|&id| t.path(id).file_name().is_some_and(|n| n == name))
+            .unwrap()
+    }
+
+    #[test]
+    fn given_a_basket_when_deleted_permanently_then_files_go_and_the_tree_shrinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("dir")).unwrap();
+        std::fs::write(root.join("dir/inner.bin"), vec![1u8; 100_000]).unwrap();
+        std::fs::write(root.join("keep.bin"), vec![1u8; 10]).unwrap();
+        let tree = scanned(root);
+        let (dir, inner) = (id_of(&tree, "dir"), id_of(&tree, "inner.bin"));
+        let before = tree.read().as_ref().unwrap().size(ROOT);
+
+        let report = delete_from(&tree, &[inner, dir, ROOT], true).unwrap();
+
+        assert_eq!(report.deleted, vec![dir]);
+        assert!(report.failed.is_empty());
+        assert!(report.freed >= 100_000);
+        assert!(!root.join("dir").exists());
+        assert!(root.join("keep.bin").exists());
+        assert_eq!(
+            tree.read().as_ref().unwrap().size(ROOT),
+            before - report.freed
+        );
+    }
+
+    #[test]
+    fn given_a_vanished_file_when_deleted_then_it_is_reported_as_failed() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("gone.bin"), b"x").unwrap();
+        let tree = scanned(tmp.path());
+        let gone = id_of(&tree, "gone.bin");
+        std::fs::remove_file(tmp.path().join("gone.bin")).unwrap();
+
+        let report = delete_from(&tree, &[gone], true).unwrap();
+
+        assert!(report.deleted.is_empty());
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].id, gone);
+    }
+}

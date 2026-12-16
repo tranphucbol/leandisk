@@ -1,0 +1,28 @@
+pub mod commands;
+pub mod error;
+pub mod scan;
+pub mod tree;
+pub mod volumes;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(commands::AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::list_volumes,
+            commands::quick_places,
+            commands::start_scan,
+            commands::cancel_scan,
+            commands::node_view,
+            commands::node_info,
+            commands::largest_files,
+            commands::search,
+            commands::reveal,
+            commands::open_path,
+            commands::open_full_disk_access_settings,
+            commands::delete_items,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

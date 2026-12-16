@@ -1,0 +1,36 @@
+[package]
+name = "leandisk"
+version = "0.1.0"
+description = "See what fills your disk and clear it"
+authors = ["leandisk"]
+edition = "2024"
+rust-version = "1.85"
+
+[lib]
+# The `_lib` suffix keeps the lib name apart from the bin name (cargo issue 8519).
+name = "leandisk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1.12.0"
+sysinfo = { version = "0.40.5", default-features = false, features = ["disk"] }
+trash = "5.4.2"
+parking_lot = "0.13.0"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
