@@ -9,7 +9,8 @@ Rust + Tauri 2 back end (`src-tauri/`), React + TypeScript + Vite front end (`sr
 
 Download the `.dmg` from [Releases](https://github.com/tranphucbol/leandisk/releases), open it and
 drag leandisk to Applications. Releases are signed ad hoc, not with an Apple Developer ID, so the
-first time macOS reports the app as damaged; run this once, then open it again:
+first time macOS refuses to open it ("Apple could not verify leandisk is free of malware", or
+"damaged" on older versions). Press Done, run this once, then open it again:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/leandisk.app

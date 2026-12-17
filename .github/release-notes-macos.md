@@ -3,8 +3,9 @@
 Download the `.dmg` below, open it and drag **leandisk** to **Applications**.
 
 leandisk is signed ad hoc, not with an Apple Developer ID (decision 012), so the first time you open
-a copy downloaded with a browser, macOS says it is damaged or from an unidentified developer. Run
-this once in Terminal, then open it again:
+a copy downloaded with a browser, macOS refuses it: "leandisk Not Opened. Apple could not verify
+leandisk is free of malware" (older macOS versions say it is damaged or from an unidentified
+developer). Press **Done**, not Move to Trash, run this once in Terminal, then open it again:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/leandisk.app
