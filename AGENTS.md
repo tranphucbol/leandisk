@@ -33,6 +33,8 @@ In `src-tauri/`:
   through `delete_from`, and print each size shown against the space the volume gave back.
 - `cargo run --example trash_check` - move a folder it creates to the Trash through `delete_from`,
   check it arrived in `~/.Trash`, then remove that one folder again (`--keep` leaves it).
+- `cargo run --example access [-- --open]` - what the Full Disk Access check answers for this
+  process; `--open` also opens System Settings at Full Disk Access the way the window's button does.
 - `cargo run --example verify_update -- <leandisk.app.tar.gz> <version>` - check an update
   payload's `.sig` against the public key in `tauri.conf.json` and the version it was signed for.
 

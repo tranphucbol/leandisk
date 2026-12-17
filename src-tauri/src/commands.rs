@@ -20,8 +20,6 @@ pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(120);
 /// The biggest top-level folders sent with each progress event; a root with thousands of
 /// subfolders would otherwise send them all eight times a second.
 const TOP_LEVEL_SHOWN: usize = 32;
-const FULL_DISK_ACCESS: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 /// Why the "Shared by clones" node stays: it names blocks, not a path, and there is nothing to
 /// delete that would free them short of every clone.
 const SHARED_REFUSED: &str =
@@ -300,8 +298,10 @@ pub fn open_path(path: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn open_full_disk_access_settings() -> Result<()> {
-    open(&[FULL_DISK_ACCESS])
+pub async fn open_full_disk_access_settings() -> Result<()> {
+    tauri::async_runtime::spawn_blocking(access::open_settings)
+        .await
+        .map_err(|e| Error::Msg(e.to_string()))?
 }
 
 #[tauri::command]

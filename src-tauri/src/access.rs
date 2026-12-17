@@ -4,8 +4,11 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde::Serialize;
+
+use crate::error::{Error, Result};
 
 /// `EPERM` from `<sys/errno.h>`. Privacy protection (TCC) refuses with it; plain Unix permissions
 /// refuse with `EACCES`, which says nothing about Full Disk Access.
@@ -14,6 +17,69 @@ const EPERM: i32 = 1;
 const SYSTEM_TCC_DB: &str = "/Library/Application Support/com.apple.TCC/TCC.db";
 /// Folders under the home folder that privacy protection guards, tried when the first is missing.
 const HOME_PROBES: [&str; 2] = ["Library/Safari", "Library/Mail"];
+
+/// The Full Disk Access list in System Settings (macOS 13 and later). The pane id and anchor come
+/// from macOS 27.0 itself: `CFBundleIdentifier` and `allowsXAppleSystemPreferencesURLScheme` in
+/// `/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/Contents/Info.plist`,
+/// and `Privacy_AllFiles` in that extension's `PrivacySecurity.searchTerms`.
+const FULL_DISK_ACCESS_PANE: &str =
+    "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles";
+/// The same list in System Preferences on macOS 11 and 12, which knows only the old pane id (the
+/// extension's `legacyBundleIdentifier`).
+const LEGACY_FULL_DISK_ACCESS_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+/// Privacy & Security without the anchor: the least a later macOS should still open.
+const PRIVACY_SECURITY_PANE: &str =
+    "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension";
+const SYSTEM_SETTINGS: &str = "com.apple.systempreferences";
+/// What the window shows when no attempt opened System Settings.
+pub const SETTINGS_UNOPENED: &str = "Couldn't open System Settings. Open it yourself and go to \
+                                     Privacy & Security, then Full Disk Access.";
+
+/// Arguments to `open`, tried in order until one succeeds. A System Settings that has been open for
+/// days can stop answering: `open` then fails after two seconds with error -1712 (Apple event timed
+/// out) for every URL, so the last two attempts start a fresh instance with `-n`, which does take it.
+const SETTINGS_ATTEMPTS: [&[&str]; 4] = [
+    &[FULL_DISK_ACCESS_PANE],
+    &[LEGACY_FULL_DISK_ACCESS_PANE],
+    &["-n", "-b", SYSTEM_SETTINGS, FULL_DISK_ACCESS_PANE],
+    &["-n", "-b", SYSTEM_SETTINGS, PRIVACY_SECURITY_PANE],
+];
+
+/// Opens System Settings at the Full Disk Access list. Blocks for up to a few seconds per failed
+/// attempt, so call it off the main thread.
+pub fn open_settings() -> Result<()> {
+    open_first(&SETTINGS_ATTEMPTS, run_open)
+}
+
+fn run_open(args: &[&str]) -> std::result::Result<(), String> {
+    let output = Command::new("open")
+        .args(args)
+        .output()
+        .map_err(|err| err.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+fn open_first(
+    attempts: &[&[&str]],
+    mut run: impl FnMut(&[&str]) -> std::result::Result<(), String>,
+) -> Result<()> {
+    for args in attempts {
+        match run(args) {
+            Ok(()) => return Ok(()),
+            Err(cause) => eprintln!("open {} failed: {cause}", args.join(" ")),
+        }
+    }
+    Err(Error::Msg(SETTINGS_UNOPENED.to_owned()))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,5 +158,47 @@ mod tests {
         assert_eq!(classify(&refused), Some(FullDiskAccess::Denied));
         let unix = Err(io::Error::from(io::ErrorKind::PermissionDenied));
         assert_eq!(classify(&unix), None);
+    }
+
+    #[test]
+    fn given_a_settings_app_that_answers_when_opened_then_the_full_disk_access_list_is_asked_once()
+    {
+        let mut calls = Vec::new();
+        let answer = open_first(&SETTINGS_ATTEMPTS, |args| {
+            calls.push(args.join(" "));
+            Ok(())
+        });
+        assert!(answer.is_ok());
+        assert_eq!(calls, [FULL_DISK_ACCESS_PANE]);
+    }
+
+    #[test]
+    fn given_a_settings_app_that_does_not_answer_when_opened_then_a_fresh_one_is_started() {
+        let mut calls = Vec::new();
+        let answer = open_first(&SETTINGS_ATTEMPTS, |args| {
+            calls.push(args.join(" "));
+            if args.contains(&"-n") {
+                Ok(())
+            } else {
+                Err("exit status: 1: error -1712".to_owned())
+            }
+        });
+        assert!(answer.is_ok());
+        assert_eq!(calls.len(), 3);
+        assert_eq!(
+            calls[2],
+            format!("-n -b {SYSTEM_SETTINGS} {FULL_DISK_ACCESS_PANE}")
+        );
+    }
+
+    #[test]
+    fn given_every_attempt_failing_when_opened_then_the_error_says_where_to_go_by_hand() {
+        let mut tries = 0;
+        let answer = open_first(&SETTINGS_ATTEMPTS, |_| {
+            tries += 1;
+            Err("exit status: 1".to_owned())
+        });
+        assert_eq!(tries, SETTINGS_ATTEMPTS.len());
+        assert_eq!(answer.unwrap_err().to_string(), SETTINGS_UNOPENED);
     }
 }
