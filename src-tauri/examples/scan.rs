@@ -1,4 +1,5 @@
-//! Scans a folder the way the app does and prints the totals, to compare with `du -sk`.
+//! Scans a folder the way the app does and prints the totals, to compare with `du -skx` (equal when
+//! nothing in the folder is a clone) and with the volume's used space.
 //!
 //! cargo run --release --example scan -- ~/Documents [--children] [--progress]
 //!
@@ -9,6 +10,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use leandisk_lib::scan::{Progress, scan};
+use leandisk_lib::tree::{Built, Kind};
+use leandisk_lib::volumes;
 
 const TICK: Duration = Duration::from_millis(500);
 const TOP_SHOWN: usize = 5;
@@ -39,6 +42,15 @@ fn main() {
     println!("dirs     {}", progress.dirs.load(Ordering::Relaxed));
     println!("bytes    {}", scanned.built.size);
     println!("KiB      {}", scanned.built.size / 1024);
+    let (shared, places) = shared(&scanned.built);
+    println!(
+        "shared   {} KiB in {places} \"Shared by clones\" nodes",
+        shared / 1024
+    );
+    match volumes::in_use(&scanned.root) {
+        Ok(used) => println!("in use   {} KiB on the volume (df Used)", used / 1024),
+        Err(e) => println!("in use   unknown: {e}"),
+    }
     println!("errors   {}", progress.errors.load(Ordering::Relaxed));
     let unreadable = progress.unreadable.lock().clone();
     for u in unreadable.iter().take(UNREADABLE_SHOWN) {
@@ -57,6 +69,16 @@ fn main() {
             );
         }
     }
+}
+
+fn shared(node: &Built) -> (u64, usize) {
+    if node.kind == Kind::Shared {
+        return (node.size, 1);
+    }
+    node.children
+        .iter()
+        .map(shared)
+        .fold((0, 0), |(b, n), (cb, cn)| (b + cb, n + cn))
 }
 
 fn print_top_level(progress: &Progress, started: Instant) {

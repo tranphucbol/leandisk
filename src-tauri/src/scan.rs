@@ -1,9 +1,10 @@
 //! Walks a folder in parallel and builds the size tree. Disk reads wait on IO more than on the CPU,
 //! so the walk runs on its own pool with more threads than cores.
 
-use std::collections::HashSet;
-use std::ffi::OsString;
-use std::fs;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -13,6 +14,7 @@ use parking_lot::Mutex;
 use rayon::prelude::*;
 use serde::Serialize;
 
+use crate::apfs;
 use crate::error::{Error, Result};
 use crate::tree::{Built, Kind};
 
@@ -24,7 +26,9 @@ pub const MAX_UNREADABLE: usize = 1000;
 /// the lock.
 const CURRENT_EVERY: u64 = 64;
 /// macOS keeps user data on a separate volume and links it into `/` with firmlinks.
-const DATA_VOLUME: &str = "/System/Volumes/Data";
+pub const DATA_VOLUME: &str = "/System/Volumes/Data";
+/// Name of the node that holds the blocks clones share, in the folder where they all meet.
+pub const SHARED_NAME: &str = "Shared by clones";
 
 /// Shared between the walk and whoever reports on it.
 #[derive(Default)]
@@ -38,6 +42,7 @@ pub struct Progress {
     /// In the order they were met, at most `MAX_UNREADABLE`.
     pub unreadable: Mutex<Vec<Unreadable>>,
     /// The scan root's subfolders, set once the root is listed, filled while their walks run.
+    /// Blocks shared by clones join `bytes` but no slot, since their family may span several.
     pub top_level: OnceLock<Vec<TopSlot>>,
 }
 
@@ -133,12 +138,22 @@ struct Walk<'a> {
     skip: Option<PathBuf>,
     /// (device, inode) of hard-linked files already counted.
     seen: Mutex<HashSet<(u64, u64)>>,
+    /// Clone families by (device, clone id).
+    clones: Mutex<HashMap<(u64, u64), Family>>,
     nodes: AtomicU64,
 }
 
-/// Scans `root` without following symlinks or leaving its volume. Folders that cannot be read
-/// are counted in `progress.errors` and kept empty. Check `progress.cancelled()` afterwards: a
-/// cancelled scan returns a partial tree.
+/// Files that share the same blocks: those blocks count once, in the closest folder holding every
+/// member, since only deleting all of them gives the blocks back.
+struct Family {
+    shared: u64,
+    dir: PathBuf,
+}
+
+/// Scans `root` without following symlinks or leaving its volume. A file counts the blocks only it
+/// holds; blocks it shares with clones count once per clone family, in a `Kind::Shared` node.
+/// Folders that cannot be read are counted in `progress.errors` and kept empty. Check
+/// `progress.cancelled()` afterwards: a cancelled scan returns a partial tree.
 pub fn scan(root: &Path, progress: &Progress) -> Result<Scanned> {
     let root = fs::canonicalize(root)?;
     let meta = fs::metadata(&root)?;
@@ -160,16 +175,64 @@ pub fn scan(root: &Path, progress: &Progress) -> Result<Scanned> {
         devices,
         skip,
         seen: Mutex::default(),
+        clones: Mutex::default(),
         nodes: AtomicU64::new(1),
     };
     let own = meta.blocks() * 512;
     let mut built = pool().install(|| walk.dir(&root, own, Branch::Root));
     built.name = root.as_os_str().to_owned();
+    let placed = place_shared(&mut built, &root, walk.clones.into_inner());
     Ok(Scanned {
         root,
         built,
-        nodes: walk.nodes.load(Ordering::Relaxed) as usize,
+        nodes: walk.nodes.into_inner() as usize + placed,
     })
+}
+
+/// Adds one `SHARED_NAME` node per folder where clone families meet, and its bytes to every folder
+/// above. Returns the number of nodes added.
+fn place_shared(
+    root: &mut Built,
+    root_path: &Path,
+    families: HashMap<(u64, u64), Family>,
+) -> usize {
+    let mut by_dir: HashMap<PathBuf, u64> = HashMap::new();
+    for family in families.into_values() {
+        *by_dir.entry(family.dir).or_default() += family.shared;
+    }
+    let placed = by_dir.len();
+    for (dir, bytes) in by_dir {
+        let below = dir.strip_prefix(root_path).unwrap_or(Path::new(""));
+        let mut node = &mut *root;
+        node.size += bytes;
+        for name in below.components() {
+            let Some(i) = node
+                .children
+                .iter()
+                .position(|c| c.kind == Kind::Dir && c.name == name.as_os_str())
+            else {
+                break;
+            };
+            node = &mut node.children[i];
+            node.size += bytes;
+        }
+        node.children.push(Built {
+            name: SHARED_NAME.into(),
+            size: bytes,
+            files: 0,
+            kind: Kind::Shared,
+            children: Vec::new(),
+        });
+    }
+    placed
+}
+
+fn common_ancestor(a: &Path, b: &Path) -> PathBuf {
+    a.components()
+        .zip(b.components())
+        .take_while(|(x, y)| x == y)
+        .map(|(x, _)| x)
+        .collect()
 }
 
 impl Walk<'_> {
@@ -203,6 +266,8 @@ impl Walk<'_> {
 
         let mut subdirs = Vec::new();
         let mut leaf_bytes = 0;
+        // Opened at the first file that may be a clone, and only then.
+        let mut handle: Option<Option<File>> = None;
         for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
@@ -244,6 +309,10 @@ impl Walk<'_> {
                 && !self.seen.lock().insert((meta.dev(), meta.ino()))
             {
                 size = 0;
+            }
+            if kind == Kind::File && size > 0 {
+                let handle = handle.get_or_insert_with(|| File::open(path).ok());
+                size = self.own_part(handle.as_ref(), &entry.file_name(), path, meta.dev(), size);
             }
             leaf_bytes += size;
             node.children.push(Built {
@@ -297,6 +366,55 @@ impl Walk<'_> {
         }
         node.children.extend(sub);
         node
+    }
+
+    /// The bytes of `file` only it holds; the rest goes to its clone family.
+    fn own_part(
+        &self,
+        handle: Option<&File>,
+        name: &OsStr,
+        dir: &Path,
+        dev: u64,
+        allocated: u64,
+    ) -> u64 {
+        // On a volume without clone tracking, or if the call fails on a file lstat just read, the
+        // file counts in full, as du counts it.
+        let Some(Ok(Some(share))) = handle.map(|dir| apfs::share(dir, name)) else {
+            return allocated;
+        };
+        let private = share.private.min(allocated);
+        let shared = allocated - private;
+        // A file written to after cloning leaves its family for an id of its own, and the blocks
+        // it still shares are counted by the family that shares all of them, if that family is
+        // in the scan. Counting them again here would put them twice into every total above.
+        if shared > 0 && share.shares_all {
+            let added = self.join_family((dev, share.clone_id), shared, dir);
+            self.progress.add_bytes(Branch::Root, added);
+        }
+        private
+    }
+
+    /// Returns how much the family's shared bytes grew.
+    fn join_family(&self, key: (u64, u64), shared: u64, dir: &Path) -> u64 {
+        let mut clones = self.clones.lock();
+        match clones.entry(key) {
+            Entry::Vacant(slot) => {
+                slot.insert(Family {
+                    shared,
+                    dir: dir.to_path_buf(),
+                });
+                shared
+            }
+            Entry::Occupied(mut slot) => {
+                let family = slot.get_mut();
+                if !dir.starts_with(&family.dir) {
+                    family.dir = common_ancestor(&family.dir, dir);
+                }
+                let grown = shared.saturating_sub(family.shared);
+                family.shared += grown;
+                grown
+            }
+        }
     }
 }
 
@@ -427,6 +545,119 @@ mod tests {
                 child(&scanned.built, &slot.name).size
             );
         }
+    }
+
+    fn clone_file(from: &Path, to: &Path) {
+        let ok = std::process::Command::new("cp")
+            .arg("-c")
+            .arg(from)
+            .arg(to)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "cp -c {}", to.display());
+    }
+
+    fn allocated(path: &Path) -> u64 {
+        fs::metadata(path).unwrap().blocks() * 512
+    }
+
+    fn own_dirs(root: &Path, dirs: &[&str]) -> u64 {
+        dirs.iter().map(|d| allocated(&root.join(d))).sum()
+    }
+
+    #[test]
+    fn given_a_file_and_its_clones_when_scanned_then_the_blocks_count_once_where_the_clones_meet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("set/x")).unwrap();
+        fs::create_dir_all(root.join("set/y")).unwrap();
+        write(&root.join("set/x/orig.bin"), 1_000_000);
+        clone_file(&root.join("set/x/orig.bin"), &root.join("set/x/one.bin"));
+        clone_file(&root.join("set/x/orig.bin"), &root.join("set/y/two.bin"));
+        clone_file(&root.join("set/x/orig.bin"), &root.join("set/y/three.bin"));
+        let blocks = allocated(&root.join("set/x/orig.bin"));
+
+        let progress = Progress::default();
+        let scanned = scan(root, &progress).unwrap();
+
+        let set = child(&scanned.built, "set");
+        let (x, y) = (child(set, "x"), child(set, "y"));
+        assert!(x.children.iter().chain(&y.children).all(|f| f.size == 0));
+        let shared = child(set, SHARED_NAME);
+        assert_eq!(
+            (shared.kind, shared.size, shared.files),
+            (Kind::Shared, blocks, 0)
+        );
+        assert_eq!(set.files, 4);
+        assert_eq!(
+            scanned.built.size,
+            blocks + own_dirs(root, &["", "set", "set/x", "set/y"])
+        );
+        assert_eq!(progress.bytes.load(Ordering::Relaxed), scanned.built.size);
+        assert_eq!(scanned.nodes, 1 + 1 + 2 + 4 + 1);
+    }
+
+    #[test]
+    fn given_a_clone_changed_in_part_when_scanned_then_each_counts_its_own_blocks_and_no_more() {
+        use std::io::{Seek, SeekFrom, Write};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("orig.bin"), 1_000_000);
+        clone_file(&root.join("orig.bin"), &root.join("copy.bin"));
+        let mut copy = fs::OpenOptions::new()
+            .write(true)
+            .open(root.join("copy.bin"))
+            .unwrap();
+        copy.seek(SeekFrom::Start(200_704)).unwrap();
+        copy.write_all(&[9u8; 409_600]).unwrap();
+        copy.sync_all().unwrap();
+        drop(copy);
+
+        let scanned = scan(root, &Progress::default()).unwrap();
+
+        let copy = child(&scanned.built, "copy.bin").size;
+        assert!(copy >= 409_600 && copy < allocated(&root.join("copy.bin")));
+        assert_eq!(child(&scanned.built, "orig.bin").size, copy);
+        let shared = scanned
+            .built
+            .children
+            .iter()
+            .any(|c| c.kind == Kind::Shared);
+        assert!(
+            !shared,
+            "neither file shares all its blocks, so no family claims them"
+        );
+    }
+
+    #[test]
+    fn given_ten_clones_and_one_changed_in_part_when_scanned_then_the_family_holds_the_shared_blocks_once()
+     {
+        use std::io::{Seek, SeekFrom, Write};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("orig.bin"), 1_000_000);
+        for i in 1..10 {
+            clone_file(&root.join("orig.bin"), &root.join(format!("clone{i}.bin")));
+        }
+        let mut edited = fs::OpenOptions::new()
+            .write(true)
+            .open(root.join("clone1.bin"))
+            .unwrap();
+        edited.seek(SeekFrom::Start(200_704)).unwrap();
+        edited.write_all(&[9u8; 409_600]).unwrap();
+        edited.sync_all().unwrap();
+        drop(edited);
+
+        let scanned = scan(root, &Progress::default()).unwrap();
+
+        let orig = allocated(&root.join("orig.bin"));
+        let edited = child(&scanned.built, "clone1.bin").size;
+        assert!(edited >= 409_600 && edited < orig);
+        assert_eq!(child(&scanned.built, "clone2.bin").size, 0);
+        assert_eq!(child(&scanned.built, SHARED_NAME).size, orig);
+        let own = fs::metadata(root).unwrap().blocks() * 512;
+        assert_eq!(scanned.built.size, own + orig + edited);
     }
 
     #[test]

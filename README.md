@@ -23,7 +23,8 @@ It runs Prettier, ESLint, `tsc` and Vite, then `cargo fmt --check`, clippy and `
 (`scripts/check.sh`). Contributor and agent rules are in `AGENTS.md`; design decisions in
 `docs/decisions/`.
 
-Compare the scanner with `du` on a real folder:
+Compare the scanner with `du` on a real folder (equal unless the folder holds APFS clones, whose
+shared blocks the scan counts once; see `docs/decisions/009-a-file-counts-only-the-blocks-it-holds-alone.md`):
 
 ```sh
 (cd src-tauri && cargo run --release --example scan -- ~/Documents --children)

@@ -1,6 +1,6 @@
 # 005: A scan counts allocated blocks on one device, hardlinks once
 
-Status: Accepted
+Status: Accepted. Amended by 009
 
 ## Decision
 

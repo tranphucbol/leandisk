@@ -38,7 +38,9 @@ iterating; run the whole script before calling the work done.
 ## What the suites cannot tell you
 
 - Whether totals are right on a real disk. Unit tests use tiny temp trees; only the comparison with
-  `du -skx` on a large real folder catches a double count or a missed device (decision 005).
+  `du -skx` on a large real folder catches a double count or a missed device (decision 005), and
+  only a scan of `/` against the volume's used space, or `cargo run --release --example
+clone_check`, shows clones counted once (decision 009).
 - Whether the Trash path works. `cargo test` deletes permanently on temp dirs only; moving to the
   Trash goes through `NSFileManager` and is checked with `cargo run --example trash_check` or by
   hand (delete-check).
@@ -61,7 +63,7 @@ iterating; run the whole script before calling the work done.
 
 - [references/running.md](references/running.md) - install, build outputs, launching the dev and
   debug app, logs, the web inspector, screenshots, Full Disk Access.
-- [references/scan-check.md](references/scan-check.md) - compare scan totals with `du -skx`, and
-  how to read a difference.
+- [references/scan-check.md](references/scan-check.md) - compare scan totals with `du -skx` and
+  the volume's used space, check clones, and how to read a difference.
 - [references/delete-check.md](references/delete-check.md) - verify Trash and permanent delete on a
   throwaway folder.

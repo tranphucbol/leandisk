@@ -3,14 +3,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
-export type Kind = "dir" | "file" | "link" | "other";
+/** "shared" is the blocks a clone family shares, not a path: it cannot be revealed, opened or deleted. */
+export type Kind = "dir" | "file" | "link" | "other" | "shared";
 
 export interface Volume {
   name: string;
   mountPoint: string;
   fileSystem: string;
   total: number;
+  /** Free space; on APFS the container's, shared with its other volumes. */
   available: number;
+  /** Space the volume uses itself (for "/" System plus Data), what a full scan comes close to. */
+  used: number;
   isRemovable: boolean;
   isReadOnly: boolean;
 }

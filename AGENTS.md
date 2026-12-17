@@ -27,7 +27,10 @@ In `src-tauri/`:
 - `cargo clippy --all-targets -- -D warnings` - lint; warnings fail.
 - `cargo fmt` / `cargo fmt --check` - format (`style_edition = "2024"`).
 - `cargo run --release --example scan -- <folder> [--children] [--progress]` - scan totals without
-  the window, to compare with `du -skx` (the local-testing skill says how to read a difference).
+  the window, to compare with `du -skx` and the volume's used space (the local-testing skill says
+  how to read a difference).
+- `cargo run --release --example clone_check` - clone a file in a throwaway folder, scan, delete
+  through `delete_from`, and print each size shown against the space the volume gave back.
 - `cargo run --example trash_check` - move a folder it creates to the Trash through `delete_from`,
   check it arrived in `~/.Trash`, then remove that one folder again (`--keep` leaves it).
 
@@ -38,8 +41,8 @@ Run all six before considering a change done: `bun run format:check`, `bun run l
 `cargo test`. `bun run check` runs them in that order.
 
 Never mark work done without a clean `bun run check`. A change to scanning or deleting also needs
-its live check from `.agents/skills/local-testing/SKILL.md`: totals against `du -skx`, or a delete
-on a throwaway folder.
+its live check from `.agents/skills/local-testing/SKILL.md`: totals against `du -skx` and the
+volume's used space, or a delete on a throwaway folder.
 
 ## Working efficiently
 
@@ -84,9 +87,11 @@ src-tauri/                      the Rust side (crate leandisk_lib)
   src/tree.rs                   arena Tree: views, info, largest files, search, removal
   src/volumes.rs                mounted volumes (sysinfo) and quick places
   src/access.rs                 Full Disk Access check by probing a protected file
+  src/apfs.rs                   the one unsafe module: clone private sizes, a volume's used space
   src/error.rs                  Error enum, serialized to the window as a string
   examples/scan.rs              command-line scan for comparing with du, live top-level sizes
   examples/trash_check.rs       moves a throwaway folder to the Trash through delete_from
+  examples/clone_check.rs       clones in a throwaway folder: size shown against space freed
   capabilities/default.json     window permissions (core, start dragging, dialog open)
   tauri.conf.json               window size, overlay title bar, bundle targets
 docs/decisions/                 decision records, indexed in README.md
@@ -100,7 +105,7 @@ scripts/check.sh                the Verify set, run by `bun run check`
 
 - Read `docs/decisions/` before changing what it covers: platform reach (002), the Tauri and React
   split (003), the tree model (004), how a size is counted (005), how deletion works (006), how Full
-  Disk Access is detected (007). A new durable choice gets the next-numbered record from
+  Disk Access is detected (007), the unsafe module (008), clones (009). A new durable choice gets the next-numbered record from
   `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
@@ -113,14 +118,17 @@ scripts/check.sh                the Verify set, run by `bun run check`
   the same names.
 - The tree never crosses the bridge whole: a new view is a command that returns a capped slice and
   folds the remainder into `rest` (decisions 003, 004).
-- A size is `st_blocks * 512` on the scan root's device, hard links counted once; keep totals equal
-  to `du -skx` on the same folder (decision 005).
+- A size is what deleting frees: `st_blocks * 512` on the scan root's device, hard links counted
+  once (decision 005), and of an APFS clone only its private bytes, the shared ones counted once in
+  a `Shared by clones` node (decision 009). Without clones totals equal `du -skx` on the same folder.
 - Nothing is deleted except through `delete_from`, which drops the root and nested ids, refuses the
   scan root, and reports each item on its own (decision 006). Its guards fail closed: no tree, an
   unknown id or the root path deletes nothing. Tests delete only inside temp dirs.
 - No magic literals: intervals, caps and paths are named constants at module scope (`PROGRESS_EVERY`
   in `src-tauri/src/commands.rs`, `MAX_ERROR_SAMPLES` and `DATA_VOLUME` in `src-tauri/src/scan.rs`).
-- `unsafe` is forbidden (`[lints.rust]` in `src-tauri/Cargo.toml`).
+- `unsafe` is denied (`[lints.rust]` in `src-tauri/Cargo.toml`) except in `src-tauri/src/apfs.rs`,
+  where each block carries a `// SAFETY:` comment (clippy enforces it); a second unsafe module needs
+  its own record (decision 008).
 - Formatting is the tools' job: `cargo fmt` for Rust, Prettier (`.prettierrc.json`) for the rest.
 
 New and changed code also follows these; existing code is not rewritten to meet them unless the

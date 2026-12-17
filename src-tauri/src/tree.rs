@@ -20,6 +20,9 @@ pub enum Kind {
     File,
     Link,
     Other,
+    /// Blocks a clone family shares, placed by the scanner. Not a path: it cannot be opened,
+    /// revealed or deleted, and it frees only when every member is deleted.
+    Shared,
 }
 
 /// What the scanner builds before the tree is laid out flat.
@@ -224,6 +227,10 @@ impl Tree {
         self.entries[id as usize].size
     }
 
+    pub fn kind(&self, id: u32) -> Kind {
+        self.entries[id as usize].kind
+    }
+
     pub fn parent(&self, id: u32) -> u32 {
         self.entries[id as usize].parent
     }
@@ -332,7 +339,7 @@ impl Tree {
         let under = self.resolve(under)?;
         let mut heap = BinaryHeap::with_capacity(limit + 1);
         self.walk(under, |id, e| {
-            if e.kind != Kind::Dir {
+            if !matches!(e.kind, Kind::Dir | Kind::Shared) {
                 push_top(&mut heap, limit, e.size, id);
             }
         });
@@ -350,7 +357,7 @@ impl Tree {
         let mut heap = BinaryHeap::with_capacity(limit + 1);
         let mut total = 0;
         self.walk(under, |id, e| {
-            if matcher.matches(e.name.as_encoded_bytes()) {
+            if e.kind != Kind::Shared && matcher.matches(e.name.as_encoded_bytes()) {
                 total += 1;
                 push_top(&mut heap, limit, e.size, id);
             }
@@ -487,7 +494,20 @@ mod tests {
         let root = dir(
             "/r",
             vec![
-                dir("a", vec![file("big.mp4", 500), file("small.txt", 10)]),
+                dir(
+                    "a",
+                    vec![
+                        file("big.mp4", 500),
+                        file("small.txt", 10),
+                        Built {
+                            name: "Shared by clones".into(),
+                            size: 50,
+                            files: 0,
+                            kind: Kind::Shared,
+                            children: Vec::new(),
+                        },
+                    ],
+                ),
                 dir("b", vec![dir("c", vec![file("Movie.MP4", 300)])]),
                 file("note.md", 5),
             ],
@@ -507,7 +527,7 @@ mod tests {
         let view = tree.view(ROOT, 1, 0, 100).unwrap();
         let names: Vec<_> = view.children.unwrap().into_iter().map(|c| c.name).collect();
         assert_eq!(names, ["a", "b", "note.md"]);
-        assert_eq!(view.size, 815);
+        assert_eq!(view.size, 865);
         assert_eq!(view.files, 4);
     }
 
@@ -526,8 +546,8 @@ mod tests {
         let big = id_of(&tree, "/r/a/big.mp4");
         let a = id_of(&tree, "/r/a");
         assert_eq!(tree.remove(&[big]), vec![big]);
-        assert_eq!(tree.size(a), 10);
-        assert_eq!(tree.size(ROOT), 315);
+        assert_eq!(tree.size(a), 60);
+        assert_eq!(tree.size(ROOT), 365);
         assert_eq!(tree.resolve(big).unwrap(), a);
         let view = tree.view(ROOT, 1, 0, 100).unwrap();
         assert_eq!(view.children.unwrap()[0].name, "b");
@@ -549,13 +569,15 @@ mod tests {
         assert_eq!(found.rows[0].path, "/r/a/big.mp4");
         assert_eq!(found.rows[1].path, "/r/b/c/Movie.MP4");
         assert_eq!(tree.search(ROOT, "movie", 10).unwrap().total, 1);
+        assert_eq!(tree.search(ROOT, "shared", 10).unwrap().total, 0);
     }
 
     #[test]
-    fn given_a_limit_when_listing_largest_files_then_the_biggest_come_first() {
+    fn given_a_limit_when_listing_largest_files_then_the_biggest_come_first_and_shared_blocks_stay_out()
+     {
         let tree = sample();
-        let rows = tree.largest_files(ROOT, 2).unwrap();
+        let rows = tree.largest_files(ROOT, 3).unwrap();
         let sizes: Vec<_> = rows.iter().map(|r| r.size).collect();
-        assert_eq!(sizes, [500, 300]);
+        assert_eq!(sizes, [500, 300, 10]);
     }
 }

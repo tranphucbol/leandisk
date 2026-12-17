@@ -1590,6 +1590,7 @@ dependencies = [
 name = "leandisk"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "parking_lot 0.13.0",
  "rayon",
  "serde",

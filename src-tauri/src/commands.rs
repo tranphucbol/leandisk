@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::access::{self, FullDiskAccess};
 use crate::error::{Error, Result};
 use crate::scan::{self, Progress, Unreadable};
-use crate::tree::{FileRow, NodeInfo, NodeView, SearchResult, Tree};
+use crate::tree::{FileRow, Kind, NodeInfo, NodeView, SearchResult, Tree};
 use crate::volumes::{self, Place, Volume};
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(120);
@@ -22,6 +22,10 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(120);
 const TOP_LEVEL_SHOWN: usize = 32;
 const FULL_DISK_ACCESS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+/// Why the "Shared by clones" node stays: it names blocks, not a path, and there is nothing to
+/// delete that would free them short of every clone.
+const SHARED_REFUSED: &str =
+    "shared clone blocks are not a file; they free up once every clone sharing them is deleted";
 
 pub type SharedTree = Arc<RwLock<Option<Tree>>>;
 
@@ -322,10 +326,10 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
     let (generation, root, items) = {
         let guard = tree.read();
         let tree = guard.as_ref().ok_or(Error::NoScan)?;
-        let items: Vec<(u32, PathBuf, u64)> = tree
+        let items: Vec<(u32, PathBuf, u64, Kind)> = tree
             .top_level(ids)
             .into_iter()
-            .map(|id| (id, tree.path(id), tree.size(id)))
+            .map(|id| (id, tree.path(id), tree.size(id), tree.kind(id)))
             .collect();
         (tree.generation, tree.root_path().to_path_buf(), items)
     };
@@ -341,9 +345,11 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
         failed: Vec::new(),
         freed: 0,
     };
-    for (id, path, size) in items {
+    for (id, path, size, kind) in items {
         let outcome = if path == root {
             Err("the scanned folder itself is never deleted".to_owned())
+        } else if kind == Kind::Shared {
+            Err(SHARED_REFUSED.to_owned())
         } else if permanent {
             remove(&path).map_err(|e| e.to_string())
         } else {
@@ -452,6 +458,36 @@ mod tests {
         assert!(first.unreadable[0].path.ends_with("/locked"));
         assert!(second.unreadable.is_empty());
         assert_eq!(second.top_level, first.top_level);
+    }
+
+    #[test]
+    fn given_clones_in_a_folder_when_the_shared_node_and_then_the_folder_are_deleted_then_only_the_folder_goes_and_frees_what_it_showed()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("set")).unwrap();
+        std::fs::write(root.join("set/orig.bin"), vec![4u8; 500_000]).unwrap();
+        let cloned = Command::new("cp")
+            .arg("-c")
+            .arg(root.join("set/orig.bin"))
+            .arg(root.join("set/copy.bin"))
+            .status()
+            .unwrap();
+        assert!(cloned.success());
+        let tree = scanned(root);
+        let set = id_of(&tree, "set");
+        let shared = id_of(&tree, scan::SHARED_NAME);
+        let shown = tree.read().as_ref().unwrap().size(set);
+
+        let refused = delete_from(&tree, &[shared], true).unwrap();
+        assert!(refused.deleted.is_empty());
+        assert_eq!(refused.failed[0].error, SHARED_REFUSED);
+        assert!(root.join("set/orig.bin").exists());
+
+        let report = delete_from(&tree, &[set], true).unwrap();
+        assert_eq!(report.deleted, vec![set]);
+        assert_eq!(report.freed, shown);
+        assert!(!root.join("set").exists());
     }
 
     #[test]

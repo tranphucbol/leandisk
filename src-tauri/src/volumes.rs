@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use sysinfo::Disks;
 
+use crate::apfs;
 use crate::error::{Error, Result};
+use crate::scan::DATA_VOLUME;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,7 +17,12 @@ pub struct Volume {
     pub mount_point: String,
     pub file_system: String,
     pub total: u64,
+    /// Free space; on APFS the container's, shared with its other volumes.
     pub available: u64,
+    /// Space this volume uses, which a full scan of it comes close to: for `/` the System and Data
+    /// volumes together. Not `total - available`, which on APFS also counts Preboot, VM and the
+    /// rest of the container.
+    pub used: u64,
     pub is_removable: bool,
     pub is_read_only: bool,
 }
@@ -53,6 +60,8 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
             file_system: disk.file_system().to_string_lossy().into_owned(),
             total: disk.total_space(),
             available: disk.available_space(),
+            used: in_use(mount)
+                .unwrap_or_else(|_| disk.total_space().saturating_sub(disk.available_space())),
             is_removable: disk.is_removable(),
             is_read_only: disk.is_read_only(),
         });
@@ -60,6 +69,15 @@ pub fn list_volumes() -> Result<Vec<Volume>> {
     // The startup disk first, the rest by name.
     out.sort_by(|a, b| (a.mount_point != "/", &a.name).cmp(&(b.mount_point != "/", &b.name)));
     Ok(out)
+}
+
+/// Bytes in use on the volume mounted at `mount`; `/` adds the Data volume behind its firmlinks.
+pub fn in_use(mount: &Path) -> std::io::Result<u64> {
+    let mut used = apfs::volume_used(mount)?;
+    if mount == Path::new("/") {
+        used += apfs::volume_used(Path::new(DATA_VOLUME))?;
+    }
+    Ok(used)
 }
 
 pub fn quick_places() -> Vec<Place> {
@@ -102,5 +120,11 @@ mod tests {
         let mut mounts: Vec<_> = volumes.iter().map(|v| &v.mount_point).collect();
         mounts.dedup();
         assert_eq!(mounts.len(), volumes.len());
+    }
+
+    #[test]
+    fn given_the_startup_disk_when_asking_its_use_then_it_adds_the_data_volume() {
+        let data = apfs::volume_used(Path::new(DATA_VOLUME)).unwrap();
+        assert!(in_use(Path::new("/")).unwrap() > data);
     }
 }

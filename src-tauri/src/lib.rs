@@ -1,4 +1,7 @@
 pub mod access;
+// The one module with `unsafe`: two libc calls for APFS sizes (decision 008).
+#[expect(unsafe_code)]
+pub mod apfs;
 pub mod commands;
 pub mod error;
 pub mod scan;
