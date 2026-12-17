@@ -1,0 +1,125 @@
+# A `v<semver>` tag on main is a release and its version (decision 011). The tag builds one
+# universal app, signs its update payload, checks the signature against the key the installed
+# copies trust, and publishes the GitHub release that the in-app update reads (decision 010).
+# A tag with a hyphen (v0.2.0-rc.1) publishes a prerelease without latest.json, so no install is
+# offered it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Read the version from the tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          version="${TAG#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::$TAG is not v<semver>, for example v0.2.0 or v0.2.0-rc.1"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAG^{commit}" "origin/$DEFAULT_BRANCH"; then
+            echo "::error::$TAG is not on $DEFAULT_BRANCH; releases are cut from $DEFAULT_BRANCH only"
+            exit 1
+          fi
+          case "$version" in
+            *-*) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: version
+    runs-on: macos-latest
+    # The signing key's secrets live in this environment, limited to v* tags.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      BUNDLE: src-tauri/target/universal-apple-darwin/release/bundle
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Refuse a release without the update public key
+        run: |
+          if ! jq -e '.plugins.updater.pubkey | length > 0' src-tauri/tauri.conf.json > /dev/null; then
+            echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is empty"
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: clippy,rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run check
+
+      - name: Build the universal app and its signed update payload
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          bun run tauri build --target universal-apple-darwin \
+            --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
+          lipo -info "$BUNDLE/macos/leandisk.app/Contents/MacOS/leandisk"
+
+      - name: Check the payload's signature against the key in tauri.conf.json
+        working-directory: src-tauri
+        run: cargo run --example verify_update -- "$GITHUB_WORKSPACE/$BUNDLE/macos/leandisk.app.tar.gz" "$VERSION"
+
+      - name: Write latest.json
+        if: env.PRERELEASE == 'false'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          ASSET: ${{ env.BUNDLE }}/macos/leandisk.app.tar.gz
+        run: |
+          scripts/latest-json.sh > latest.json
+          jq -e '.platforms["darwin-aarch64"].signature | length > 0' latest.json
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=("$BUNDLE"/dmg/*.dmg "$BUNDLE/macos/leandisk.app.tar.gz" "$BUNDLE/macos/leandisk.app.tar.gz.sig")
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          else
+            assets+=(latest.json)
+          fi
+          gh release create "$TAG" --title "leandisk $VERSION" --verify-tag --generate-notes \
+            --notes-file .github/release-notes-macos.md "${flags[@]}" "${assets[@]}"

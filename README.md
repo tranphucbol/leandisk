@@ -5,6 +5,19 @@ it, collect files and folders in a basket, review them, and move them all to the
 
 Rust + Tauri 2 back end (`src-tauri/`), React + TypeScript + Vite front end (`src/`), bun.
 
+## Install
+
+Download the `.dmg` from [Releases](https://github.com/tranphucbol/leandisk/releases), open it and
+drag leandisk to Applications. Releases are signed ad hoc, not with an Apple Developer ID, so the
+first time macOS reports the app as damaged; run this once, then open it again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/leandisk.app
+```
+
+Later versions arrive inside the app (on launch, every two hours, or **Check for Updates…** in the
+app menu).
+
 ## Develop
 
 ```sh
@@ -34,3 +47,18 @@ du -skx ~/Documents
 Scanning `/` or another user's folders needs Full Disk Access for the app (System Settings >
 Privacy & Security > Full Disk Access); without it those folders count as read errors and are
 skipped.
+
+## Release
+
+Push a `v<semver>` tag on `main`:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+`.github/workflows/release.yml` runs the checks, builds one universal app, signs its update payload
+with the key in the `release` environment's secrets, and publishes the DMG, the payload and
+`latest.json` as a GitHub release. A tag with a hyphen (`v0.2.0-rc.1`) publishes a prerelease that
+no installed copy is offered. See `docs/decisions/010-leandisk-updates-itself-through-tauri-plugin-updater.md`
+to `012-releases-are-ad-hoc-signed.md`.

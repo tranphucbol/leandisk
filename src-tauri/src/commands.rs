@@ -16,7 +16,7 @@ use crate::scan::{self, Progress, Unreadable};
 use crate::tree::{FileRow, Kind, NodeInfo, NodeView, SearchResult, Tree};
 use crate::volumes::{self, Place, Volume};
 
-const PROGRESS_EVERY: Duration = Duration::from_millis(120);
+pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(120);
 /// The biggest top-level folders sent with each progress event; a root with thousands of
 /// subfolders would otherwise send them all eight times a second.
 const TOP_LEVEL_SHOWN: usize = 32;

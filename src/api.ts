@@ -164,3 +164,32 @@ export const onScanProgress = (handler: (p: ScanProgress) => void): Promise<Unli
   listen<ScanProgress>("scan-progress", (e) => handler(e.payload));
 export const onScanDone = (handler: (d: ScanDone) => void): Promise<UnlistenFn> =>
   listen<ScanDone>("scan-done", (e) => handler(e.payload));
+
+/** Why this copy cannot update itself; checked before any request is made. */
+export type Ineligibility = "unpackaged" | "translocated" | "diskImage" | "notWritable";
+
+/** Mirrors `UpdateStatus` in src-tauri/src/update.rs. `releasePage` is the GitHub release to link. */
+export type UpdateStatus =
+  | { phase: "idle" }
+  | { phase: "checking" }
+  | { phase: "current"; version: string }
+  | { phase: "unsupported"; reason: Ineligibility }
+  | { phase: "available"; version: string; releasePage: string }
+  | { phase: "downloading"; version: string; received: number; total: number | null }
+  | { phase: "ready"; version: string; releasePage: string }
+  | { phase: "failed"; message: string; detail: string };
+
+export const updateStatus = () => invoke<UpdateStatus>("update_status");
+/** A manual check: the result also arrives as `update-answer`, like the menu's Check for Updates…. */
+export const checkForUpdates = () => invoke<UpdateStatus>("check_for_updates");
+/** Downloads the offered update; progress and the result arrive as `update-state`, a failure also as `update-answer`. */
+export const downloadUpdate = () => invoke<void>("download_update");
+/** Installs the downloaded update and relaunches; it only settles, by rejecting, when installing failed. */
+export const restartToUpdate = () => invoke<void>("restart_to_update");
+
+/** Every status change: drives the title-bar chip. */
+export const onUpdateState = (handler: (s: UpdateStatus) => void): Promise<UnlistenFn> =>
+  listen<UpdateStatus>("update-state", (e) => handler(e.payload));
+/** A result the user is owed a dialog for: a manual check's outcome, or a failed download or install. */
+export const onUpdateAnswer = (handler: (s: UpdateStatus) => void): Promise<UnlistenFn> =>
+  listen<UpdateStatus>("update-answer", (e) => handler(e.payload));

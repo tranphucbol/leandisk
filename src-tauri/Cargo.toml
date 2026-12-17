@@ -25,9 +25,13 @@ trash = "5.4.2"
 parking_lot = "0.13.0"
 thiserror = "2.0.21"
 libc = "0.2.191"
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 tempfile = "3"
+# examples/verify_update.rs checks a release's signature as the installed copies will.
+base64 = "0.22"
+minisign-verify = "0.2.5"
 
 # `deny` rather than `forbid`, so lib.rs can lift it for `apfs` alone (decision 008).
 [lints.rust]

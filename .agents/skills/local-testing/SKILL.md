@@ -1,6 +1,6 @@
 ---
 name: local-testing
-description: Run and verify leandisk locally - the check gate (cargo fmt, clippy, test, eslint, prettier, tsc, vite), the dev and debug builds, the scan-vs-du comparison, and a safe delete check on a throwaway folder. Use when the user says "local testing", asks how to run or debug this app, asks to verify a change before committing, asks whether scan totals are right, or asks for a screenshot of the running app.
+description: Run and verify leandisk locally - the check gate (cargo fmt, clippy, test, eslint, prettier, tsc, vite), the dev and debug builds, the scan-vs-du comparison, a safe delete check on a throwaway folder, and the in-app update against a local manifest. Use when the user says "local testing", asks how to run or debug this app, asks to verify a change before committing, asks whether scan totals are right, or asks for a screenshot of the running app.
 ---
 
 # leandisk local testing
@@ -25,15 +25,16 @@ iterating; run the whole script before calling the work done.
 
 ## Pick the path by what changed
 
-| Changed                                                 | Do this                                                                                                                                |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `src-tauri/src/scan.rs` or how a size is counted        | Gate, then the scan comparison in [references/scan-check.md](references/scan-check.md) on `~/Documents` and `/Applications`            |
-| `src-tauri/src/tree.rs`                                 | Gate; its unit tests cover views, search, removal and `top_level`. Add a `given_x_when_y_then_z` case for the new behaviour            |
-| `delete_items`, `delete_from` or `Tree::top_level`      | Gate, then [references/delete-check.md](references/delete-check.md) on a throwaway folder                                              |
-| A command or event shape in `src-tauri/src/commands.rs` | Change `src/api.ts` in the same edit, gate, then run the app and exercise the command ([references/running.md](references/running.md)) |
-| `src-tauri/src/volumes.rs`                              | Gate, then run the app and compare the volume list with `df -h` (system plumbing such as `/System/Volumes/*` must not appear)          |
-| `src/` only                                             | Gate, then `bun run tauri dev` and look at the screen you changed                                                                      |
-| `tauri.conf.json`, capabilities, `Cargo.toml`           | Gate, then `bun run tauri build --debug --no-bundle` and launch the binary                                                             |
+| Changed                                                                                  | Do this                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src/scan.rs` or how a size is counted                                         | Gate, then the scan comparison in [references/scan-check.md](references/scan-check.md) on `~/Documents` and `/Applications`                                       |
+| `src-tauri/src/tree.rs`                                                                  | Gate; its unit tests cover views, search, removal and `top_level`. Add a `given_x_when_y_then_z` case for the new behaviour                                       |
+| `delete_items`, `delete_from` or `Tree::top_level`                                       | Gate, then [references/delete-check.md](references/delete-check.md) on a throwaway folder                                                                         |
+| A command or event shape in `src-tauri/src/commands.rs`                                  | Change `src/api.ts` in the same edit, gate, then run the app and exercise the command ([references/running.md](references/running.md))                            |
+| `src-tauri/src/volumes.rs`                                                               | Gate, then run the app and compare the volume list with `df -h` (system plumbing such as `/System/Volumes/*` must not appear)                                     |
+| `src/` only                                                                              | Gate, then `bun run tauri dev` and look at the screen you changed                                                                                                 |
+| `src-tauri/src/update.rs`, the updater config, `release.yml` or `scripts/latest-json.sh` | Gate (`cargo test update::`), then the local check in [references/update-check.md](references/update-check.md) with a throwaway key; `actionlint` on the workflow |
+| `tauri.conf.json`, capabilities, `Cargo.toml`                                            | Gate, then `bun run tauri build --debug --no-bundle` and launch the binary                                                                                        |
 
 ## What the suites cannot tell you
 
@@ -67,3 +68,5 @@ clone_check`, shows clones counted once (decision 009).
   the volume's used space, check clones, and how to read a difference.
 - [references/delete-check.md](references/delete-check.md) - verify Trash and permanent delete on a
   throwaway folder.
+- [references/update-check.md](references/update-check.md) - the in-app update against a local
+  `latest.json` and a throwaway key: found, no update, guards, offline.

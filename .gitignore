@@ -40,3 +40,7 @@ gdb/
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Update signing keys never enter the repository (decision 011)
+*.key
+.tauri/

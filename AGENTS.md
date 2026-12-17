@@ -33,6 +33,13 @@ In `src-tauri/`:
   through `delete_from`, and print each size shown against the space the volume gave back.
 - `cargo run --example trash_check` - move a folder it creates to the Trash through `delete_from`,
   check it arrived in `~/.Trash`, then remove that one folder again (`--keep` leaves it).
+- `cargo run --example verify_update -- <leandisk.app.tar.gz> <version>` - check an update
+  payload's `.sig` against the public key in `tauri.conf.json` and the version it was signed for.
+
+Releasing: push a `v<semver>` tag on `main` (`git tag v0.2.0 && git push origin v0.2.0`);
+`.github/workflows/release.yml` builds, signs and publishes it, and a hyphen (`v0.2.0-rc.1`) makes
+a prerelease no install is offered (decision 011). Never edit the version in `tauri.conf.json` or
+`Cargo.toml`.
 
 ## Verify
 
@@ -49,8 +56,8 @@ volume's used space, or a delete on a throwaway folder.
 Most of a session's tokens go to finding code, not changing it.
 
 - Map unfamiliar code with one `explore` subagent using the brief below.
-- Read a file whole when it fits one read. The largest are `src/app.css` (1582 lines) and
-  `src/App.tsx` (868 lines).
+- Read a file whole when it fits one read. The largest are `src/app.css` (1594 lines),
+  `src-tauri/src/update.rs` (1080, half of it tests) and `src/App.tsx` (913).
 - Send independent reads and searches in one turn.
 - Find a spot with `grep -n` and context lines, not `sed -n` windows.
 - Do not re-read a file unchanged since you last read it, even after compression.
@@ -81,23 +88,28 @@ src/                            the window (React 19, TypeScript, Vite)
   format.ts                     bytes, counts and times for display
   app.css                       the window's styles, written against the design tokens
 src-tauri/                      the Rust side (crate leandisk_lib)
-  src/lib.rs                    builder: dialog plugin, AppState, command registration
+  src/lib.rs                    builder: dialog and updater plugins, state, command registration
   src/commands.rs               AppState, every #[tauri::command], scan events, delete_from
   src/scan.rs                   parallel scanner on its own rayon pool, Progress counters
   src/tree.rs                   arena Tree: views, info, largest files, search, removal
   src/volumes.rs                mounted volumes (sysinfo) and quick places
   src/access.rs                 Full Disk Access check by probing a protected file
   src/apfs.rs                   the one unsafe module: clone private sizes, a volume's used space
+  src/update.rs                 self-update: install guards, status machine, menu items, 2-hour timer
   src/error.rs                  Error enum, serialized to the window as a string
   examples/scan.rs              command-line scan for comparing with du, live top-level sizes
   examples/trash_check.rs       moves a throwaway folder to the Trash through delete_from
   examples/clone_check.rs       clones in a throwaway folder: size shown against space freed
+  examples/verify_update.rs     an update payload's signature against the committed public key
   capabilities/default.json     window permissions (core, start dragging, dialog open)
-  tauri.conf.json               window size, overlay title bar, bundle targets
+  tauri.conf.json               window, bundle targets, updater endpoint and public key
 docs/decisions/                 decision records, indexed in README.md
 docs/plans/                     TEMPLATE.md only; plans stay local
 design/                         designer's mockups and theme tokens (design/themes/)
 scripts/check.sh                the Verify set, run by `bun run check`
+scripts/latest-json.sh          the update manifest for a release, from its signed payload
+.github/workflows/release.yml   a v* tag builds the universal app and publishes the release
+.github/release-notes-macos.md  install notes every release starts with
 .agents/skills/local-testing/   how to run, check totals and check deletes locally
 ```
 
@@ -105,8 +117,9 @@ scripts/check.sh                the Verify set, run by `bun run check`
 
 - Read `docs/decisions/` before changing what it covers: platform reach (002), the Tauri and React
   split (003), the tree model (004), how a size is counted (005), how deletion works (006), how Full
-  Disk Access is detected (007), the unsafe module (008), clones (009). A new durable choice gets the next-numbered record from
-  `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
+  Disk Access is detected (007), the unsafe module (008), clones (009), self-update (010), releases
+  and the update key (011), ad-hoc signing (012). A new durable choice gets the next-numbered record
+  from `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
 - macOS facilities are called directly, with no `cfg` branches or fallbacks for other platforms
@@ -152,8 +165,11 @@ Concurrency and resources:
 
 Config and secrets:
 
-- The app has no secrets and no network; new capabilities in `src-tauri/capabilities/default.json`
-  are the minimum the feature needs.
+- The app's only network calls are the update check and download from GitHub releases, made in
+  Rust after the install guards pass (decision 010). The update signing key is never in the
+  repository or in a log; it lives in the `release` environment's secrets (decision 011).
+- New capabilities in `src-tauri/capabilities/default.json` are the minimum the feature needs; the
+  update needs none, since the window reaches it through commands.
 
 Tests:
 
