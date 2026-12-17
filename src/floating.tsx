@@ -36,7 +36,7 @@ export function Tip({ item, x, y, home }: { item: Item; x: number; y: number; ho
       {item.kind === "shared" ? (
         <>
           <div className="p">In {tilde(parentPath(item.path), home)}</div>
-          <div className="p">{SHARED_NOTE}</div>
+          <div className="p note">{SHARED_NOTE}</div>
         </>
       ) : (
         <div className="p">{tilde(item.path, home)}</div>
