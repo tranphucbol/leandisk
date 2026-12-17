@@ -3,7 +3,7 @@ import type { FullDiskAccess, NodeInfo, Place, Volume } from "./api";
 import { plural, sizeText } from "./format";
 import type { ViewName } from "./store";
 import { SYSTEM_THEME, THEMES } from "./theme";
-import { Icon, Mark, Size, placeIcon } from "./ui";
+import { Capacity, Icon, Mark, Size, placeIcon } from "./ui";
 
 export function Sidebar(props: {
   volumes: Volume[];
@@ -32,9 +32,7 @@ export function Sidebar(props: {
       <div className="side-scroll">
         <div className="grp">Disks</div>
         {volumes.map((v) => {
-          const used = v.total - v.available;
-          const bk = basketVolume === v.mountPoint ? Math.min(basketSize, used) : 0;
-          const pct = (n: number) => `${v.total > 0 ? (n / v.total) * 100 : 0}%`;
+          const bk = basketVolume === v.mountPoint ? Math.min(basketSize, v.used) : 0;
           return (
             <button
               key={v.mountPoint}
@@ -50,10 +48,7 @@ export function Sidebar(props: {
                 <span className="lbl">{v.name}</span>
                 {scanning === v.mountPoint ? <span className="fig">Scanning</span> : null}
               </span>
-              <span className="cap">
-                <i style={{ width: pct(used) }} />
-                {bk > 0 ? <i className="bk" style={{ left: pct(used - bk), width: pct(bk) }} /> : null}
-              </span>
+              <Capacity volume={v} basket={bk} />
               <span className="meta">
                 <span>{sizeText(v.available)} free</span>
                 {bk > 0 ? <b>+{sizeText(bk)}</b> : null}

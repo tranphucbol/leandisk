@@ -182,6 +182,10 @@ input {
   background: var(--basket);
   border-radius: 0;
 }
+.cap i.other {
+  background: color-mix(in srgb, var(--capacity-used) 40%, var(--capacity-track));
+  border-radius: 0;
+}
 .side .grow {
   flex: 1;
 }
@@ -718,6 +722,11 @@ button.rowbtn:hover:not([disabled]) {
   display: flex;
   gap: var(--s2);
   margin-top: var(--s3);
+}
+.selcard .note {
+  margin: var(--s3) 0 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
 }
 
 /* treemap */

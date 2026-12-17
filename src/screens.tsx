@@ -4,7 +4,7 @@ import type { Palette } from "./colour";
 import { clock, formatCount, plural, sizeText } from "./format";
 import { Head } from "./chrome";
 import { tilde } from "./tree";
-import { Icon, Size, TailPath, placeIcon } from "./ui";
+import { Capacity, Icon, Size, TailPath, placeIcon } from "./ui";
 import { MIN_BAR } from "./views";
 
 const ELAPSED_TICK_MS = 1000;
@@ -34,7 +34,6 @@ export function Start(props: {
       ) : null}
       <div className="vols" style={{ marginTop: "var(--gap)" }}>
         {props.volumes.map((v, i) => {
-          const used = v.total - v.available;
           return (
             <div className="vcard" key={v.mountPoint}>
               <div className="h">
@@ -49,11 +48,9 @@ export function Start(props: {
                 <Size bytes={v.available} />
                 <span className="u"> free</span>
               </div>
-              <span className="cap">
-                <i style={{ width: `${v.total > 0 ? (used / v.total) * 100 : 0}%` }} />
-              </span>
+              <Capacity volume={v} />
               <div className="of">
-                <span>{sizeText(used)} used</span>
+                <span>{sizeText(v.used)} used</span>
                 <span>{sizeText(v.total)}</span>
               </div>
               <div className="go">
@@ -125,8 +122,8 @@ export function Scanning(props: {
   const bytes = p?.bytes ?? 0;
   const top = p?.topLevel ?? [];
   const biggest = Math.max(top[0]?.bytes ?? 0, 1);
-  // APFS clones count once per copy, so a scan can read more than the volume has in use; past that
-  // point the used space is no estimate and the bar stops claiming a share.
+  // A whole-volume scan approaches the volume's own used space from below (decision 009); should it
+  // pass it, the figure is no estimate and the bar stops claiming a share.
   const share = props.used && bytes <= props.used ? bytes / props.used : null;
   return (
     <>

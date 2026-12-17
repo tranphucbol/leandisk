@@ -121,3 +121,6 @@ export function squarify<T>(items: { value: number; item: T }[], box: Rect): (Re
   if (row.length) lay(row);
   return out;
 }
+
+/** Said wherever a "Shared by clones" node is explained (decision 009). */
+export const SHARED_NOTE = "Deleting one copy frees only its own part. This space comes back with the last copy.";

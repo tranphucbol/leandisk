@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FullDiskAccess, Unreadable, Volume } from "./api";
 import { formatCount, plural, sizeText } from "./format";
-import { parentPath, tilde, type Item } from "./tree";
-import { Icon, Size, TailPath } from "./ui";
+import { SHARED_NOTE, parentPath, tilde, type Item } from "./tree";
+import { Capacity, Icon, Size, TailPath } from "./ui";
 
 /** Pixels a tooltip or menu keeps from the window edge, and from the pointer. */
 const EDGE = 8;
@@ -33,7 +33,14 @@ export function Tip({ item, x, y, home }: { item: Item; x: number; y: number; ho
         {sizeText(item.size)}
         {item.kind === "dir" ? `, ${plural(item.files, "file")}` : ""}
       </div>
-      <div className="p">{tilde(item.path, home)}</div>
+      {item.kind === "shared" ? (
+        <>
+          <div className="p">In {tilde(parentPath(item.path), home)}</div>
+          <div className="p">{SHARED_NOTE}</div>
+        </>
+      ) : (
+        <div className="p">{tilde(item.path, home)}</div>
+      )}
     </div>
   );
 }
@@ -43,6 +50,7 @@ export function Menu(props: {
   x: number;
   y: number;
   locked: boolean;
+  shared: boolean;
   inBasket: boolean;
   coveredByParent: boolean;
   onOpen: () => void;
@@ -52,18 +60,22 @@ export function Menu(props: {
 }) {
   const [ref, pos] = useClamped(props.x, props.y, MENU_GAP);
   useLayoutEffect(() => {
-    ref.current?.querySelector("button")?.focus();
+    ref.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
   }, [ref]);
   return (
     <div className="menu" ref={ref} style={pos} role="menu" onClick={(e) => e.stopPropagation()}>
-      <button role="menuitem" onClick={props.onOpen}>
+      <button role="menuitem" disabled={props.shared} onClick={props.onOpen}>
         Open <kbd>⌘O</kbd>
       </button>
-      <button role="menuitem" onClick={props.onReveal}>
+      <button role="menuitem" disabled={props.shared} onClick={props.onReveal}>
         Reveal in Finder <kbd>⇧⌘R</kbd>
       </button>
       <hr />
-      {props.locked ? (
+      {props.shared ? (
+        <button role="menuitem" disabled>
+          Freed with the last copy
+        </button>
+      ) : props.locked ? (
         <button role="menuitem" disabled>
           Part of macOS
         </button>
@@ -72,20 +84,10 @@ export function Menu(props: {
           {props.inBasket ? "Remove from basket" : "Add to basket"} <kbd>⌘⌫</kbd>
         </button>
       )}
-      <button role="menuitem" onClick={props.onCopy}>
+      <button role="menuitem" disabled={props.shared} onClick={props.onCopy}>
         Copy path <kbd>⌥⌘C</kbd>
       </button>
     </div>
-  );
-}
-
-function Capacity({ volume, extra, extraLeft }: { volume: Volume; extra: number; extraLeft: number }) {
-  const pct = (n: number) => `${volume.total > 0 ? (n / volume.total) * 100 : 0}%`;
-  return (
-    <span className="cap">
-      <i style={{ width: pct(volume.total - volume.available) }} />
-      {extra > 0 ? <i className="bk" style={{ left: pct(extraLeft), width: pct(extra) }} /> : null}
-    </span>
   );
 }
 
@@ -101,7 +103,6 @@ export function Review(props: {
   onDelete: () => void;
 }) {
   const v = props.volume;
-  const used = v ? v.total - v.available : 0;
   const empty = props.items.length === 0;
   return (
     <aside className="drawer" aria-label="Basket">
@@ -127,7 +128,7 @@ export function Review(props: {
                   <b>{sizeText(v.available)}</b> free now, <b>{sizeText(v.available + props.total)}</b> after
                 </span>
               </div>
-              <Capacity volume={v} extra={Math.min(props.total, used)} extraLeft={used - Math.min(props.total, used)} />
+              <Capacity volume={v} basket={props.total} />
               <p>Items moved to the Trash keep using space until you empty the Trash.</p>
             </div>
           ) : null}
@@ -213,15 +214,7 @@ export function Done(props: {
               {!trash && run.before !== null ? `, was ${sizeText(run.before)}` : ""}
             </span>
           </div>
-          {trash ? (
-            <Capacity
-              volume={v}
-              extra={Math.min(run.freed, v.total - v.available)}
-              extraLeft={v.total - v.available - Math.min(run.freed, v.total - v.available)}
-            />
-          ) : (
-            <Capacity volume={v} extra={0} extraLeft={0} />
-          )}
+          {trash ? <Capacity volume={v} basket={run.freed} /> : <Capacity volume={v} />}
           {trash ? <p>{sizeText(v.available + run.freed)} free after you empty the Trash.</p> : null}
         </div>
       ) : null}

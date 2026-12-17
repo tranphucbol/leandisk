@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { Volume } from "./api";
 import { sizeParts } from "./format";
 
 const PATHS: Record<string, ReactNode> = {
@@ -13,6 +14,12 @@ const PATHS: Record<string, ReactNode> = {
     <>
       <rect x="3.5" y="7" width="9" height="6.5" rx="1.2" />
       <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </>
+  ),
+  clones: (
+    <>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+      <path d="M10.5 3.5v-.8a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h.8" />
     </>
   ),
   home: <path d="M2.5 7.5 8 3l5.5 4.5M4 6.5v6.5h8V6.5" />,
@@ -115,6 +122,24 @@ export function Mark() {
 }
 
 /** A size as figure and muted unit. */
+/**
+ * A volume's capacity: its own used space, then what the other volumes of its APFS container use
+ * (they share the free space), then free. `basket` marks the end of the used part it would free.
+ */
+export function Capacity({ volume: v, basket = 0 }: { volume: Volume; basket?: number }) {
+  const pct = (n: number) => `${v.total > 0 ? (n / v.total) * 100 : 0}%`;
+  const taken = Math.max(v.total - v.available, 0);
+  const used = Math.min(v.used, taken);
+  const bk = Math.min(basket, used);
+  return (
+    <span className="cap">
+      <i style={{ width: pct(used) }} />
+      {taken > used ? <i className="other" style={{ left: pct(used), width: pct(taken - used) }} /> : null}
+      {bk > 0 ? <i className="bk" style={{ left: pct(used - bk), width: pct(bk) }} /> : null}
+    </span>
+  );
+}
+
 export function Size({ bytes }: { bytes: number }) {
   const [v, u] = sizeParts(bytes);
   return (

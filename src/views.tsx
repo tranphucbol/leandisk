@@ -1,12 +1,29 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import type { FileRow, NodeInfo } from "./api";
-import { CONTAINER_SHARE, colourOf, groupTint, hatchStyle, hatchSvg, inkOn } from "./colour";
+import {
+  CONTAINER_SHARE,
+  colourOf,
+  groupTint,
+  hatchStyle,
+  hatchSvg,
+  inkOn,
+  inkOnShared,
+  sharedStyle,
+  sharedSvg,
+} from "./colour";
 import { formatCount, plural, sizeParts } from "./format";
 import { useBox, type Ctx } from "./store";
-import { parentPath, squarify, tilde, toItem, type Item, type Rect, type VNode } from "./tree";
+import { SHARED_NOTE, parentPath, squarify, tilde, toItem, type Item, type Rect, type VNode } from "./tree";
 import { Icon, Marked, Size, TailPath } from "./ui";
 
 const at = (e: ReactMouseEvent) => ({ x: e.clientX, y: e.clientY });
+
+const kindIcon = (kind: string) => (kind === "dir" ? "folder" : kind === "shared" ? "clones" : "file");
+
+/** A fill for any node: stripes for clone blocks, the plain colour for the rest. */
+function paint(n: VNode, colour: string, ctx: Ctx) {
+  return n.kind === "shared" ? sharedStyle(colour, ctx.pal) : { background: colour };
+}
 
 function pointer(ctx: Ctx, item: Item) {
   return {
@@ -19,8 +36,15 @@ function pointer(ctx: Ctx, item: Item) {
   };
 }
 
-/** The add button of a row, or the lock of something macOS needs. */
+/** The add button of a row, the lock of something macOS needs, or the mark of clone blocks. */
 export function AddCell({ ctx, item, short }: { ctx: Ctx; item: Item; short?: boolean }) {
+  if (item.kind === "shared")
+    return (
+      <span className="lock" title={SHARED_NOTE} role="img" aria-label="Shared by clones, cannot be deleted alone">
+        <Icon name="clones" size={14} />
+        {short ? null : "Shared"}
+      </span>
+    );
   if (ctx.locked(item.path))
     return (
       <span className="lock" title="Part of macOS" role="img" aria-label="Part of macOS">
@@ -87,6 +111,7 @@ function Sunburst({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; parent: string
   const [ref, box] = useBox<HTMLDivElement>();
   const size = Math.max(0, Math.min(W, box.h, box.w));
   const arcs: ReactNode[] = [];
+  const patterns: ReactNode[] = [];
   const walk = (n: VNode, a0: number, a1: number, ring: number) => {
     if (n.size <= 0) return;
     const r0 = R0 + (ring - 1) * RW;
@@ -96,12 +121,23 @@ function Sunburst({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; parent: string
       if (span >= MIN_SPAN) {
         const item = toItem(c);
         const zoomable = c.kind === "dir" && c.childCount > 0;
+        const colour = ctx.hues ? colourOf(c, tree, ctx.hues, ctx.pal) : ctx.pal.none;
+        if (c.kind === "shared")
+          patterns.push(
+            <pattern key={c.id} id={`shared-${c.id}`} width="6" height="6" patternUnits="userSpaceOnUse">
+              <image
+                href={`data:image/svg+xml,${encodeURIComponent(sharedSvg(colour, ctx.pal))}`}
+                width="6"
+                height="6"
+              />
+            </pattern>,
+          );
         arcs.push(
           <path
             key={c.id}
             className={ctx.hoverId === c.id || ctx.sel?.id === c.id ? "arc hl" : "arc"}
             d={arcPath(a, a + span, r0, r0 + RW)}
-            fill={ctx.hues ? colourOf(c, tree, ctx.hues, ctx.pal) : ctx.pal.none}
+            fill={c.kind === "shared" ? `url(#shared-${c.id})` : colour}
             onClick={() => (zoomable ? ctx.zoom(c.id) : ctx.select(item))}
             {...pointer(ctx, item)}
           />,
@@ -126,6 +162,7 @@ function Sunburst({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; parent: string
           <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse">
             <image href={`data:image/svg+xml,${encodeURIComponent(hatchSvg(ctx.pal))}`} width="6" height="6" />
           </pattern>
+          {patterns}
         </defs>
         {arcs}
         <circle
@@ -188,15 +225,19 @@ function Kids({ ctx, tree, max }: { ctx: Ctx; tree: VNode; max: number }) {
           >
             <i
               className="fill"
-              style={{ width: `calc((100% - ${KID_BAR_INSET}px) * ${k.size / big})`, background: colour }}
+              style={{ width: `calc((100% - ${KID_BAR_INSET}px) * ${k.size / big})`, ...paint(k, colour, ctx) }}
             />
-            <span className="dot" style={{ background: colour }} />
+            <span className="dot" style={paint(k, colour, ctx)} />
             <span className="nm">{k.name}</span>
             <span className="sz">
               <Size bytes={k.size} />
             </span>
             <span className={inBasket ? "ra on" : "ra"}>
-              {locked ? (
+              {k.kind === "shared" ? (
+                <span className="rowbtn" title={SHARED_NOTE}>
+                  <Icon name="clones" size={14} />
+                </span>
+              ) : locked ? (
                 <span className="rowbtn" title="Part of macOS">
                   <Icon name="lock" size={14} />
                 </span>
@@ -249,10 +290,11 @@ function SelCard({ ctx, sel, parent }: { ctx: Ctx; sel: Item; parent: VNode }) {
   const locked = ctx.locked(sel.path);
   const by = ctx.covered(sel.path);
   const share = parent.size > 0 ? (sel.size / parent.size) * 100 : 0;
+  const shared = sel.kind === "shared";
   return (
     <div className="selcard">
       <div className="n">{sel.name}</div>
-      <div className="p">{tilde(sel.path, ctx.home)}</div>
+      <div className="p">{shared ? `In ${tilde(parentPath(sel.path), ctx.home)}` : tilde(sel.path, ctx.home)}</div>
       <div className="kv">
         <div>
           Size
@@ -269,24 +311,36 @@ function SelCard({ ctx, sel, parent }: { ctx: Ctx; sel: Item; parent: VNode }) {
           <b className="num">{share < 0.1 ? "<0.1" : share.toFixed(share < 10 ? 1 : 0)}%</b>
         </div>
       </div>
-      <div className="bt">
-        {locked ? (
-          <span className="pill">
-            <Icon name="lock" size={12} />
-            Part of macOS
-          </span>
-        ) : (
-          <button className="btn" disabled={by !== undefined && by.id !== sel.id} onClick={() => ctx.toggle(sel)}>
-            <Icon name={by ? "check" : "plus"} />
-            {by ? "In basket" : "Add to basket"}
-            <kbd>⌘⌫</kbd>
+      {shared ? (
+        <>
+          <p className="note">{SHARED_NOTE}</p>
+          <div className="bt">
+            <span className="pill">
+              <Icon name="clones" size={12} />
+              Can’t be deleted alone
+            </span>
+          </div>
+        </>
+      ) : (
+        <div className="bt">
+          {locked ? (
+            <span className="pill">
+              <Icon name="lock" size={12} />
+              Part of macOS
+            </span>
+          ) : (
+            <button className="btn" disabled={by !== undefined && by.id !== sel.id} onClick={() => ctx.toggle(sel)}>
+              <Icon name={by ? "check" : "plus"} />
+              {by ? "In basket" : "Add to basket"}
+              <kbd>⌘⌫</kbd>
+            </button>
+          )}
+          <button className="btn" onClick={() => ctx.reveal(sel.path)}>
+            <Icon name="reveal" />
+            Reveal in Finder
           </button>
-        )}
-        <button className="btn" onClick={() => ctx.reveal(sel.path)}>
-          <Icon name="reveal" />
-          Reveal in Finder
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -371,12 +425,18 @@ export function TreemapView({ ctx, tree }: { ctx: Ctx; tree: VNode }) {
         lay(it, { x: r.x + 2, y: r.y + HEADER_H, w: r.w - 4, h: r.h - HEADER_H - 2 }, next);
       } else {
         const fill = hues ? colourOf(it, tree, hues, pal) : pal.none;
+        const shared = it.kind === "shared";
         const hl = ctx.hoverId === it.id ? " hl" : ctx.sel?.id === it.id ? " sel" : "";
         cells.push(
           <div
             key={it.id}
             className={`leaf${hl}`}
-            style={{ ...pos, background: fill, color: inkOn(fill, pal), cursor: zoomable ? "pointer" : "default" }}
+            style={{
+              ...pos,
+              ...paint(it, fill, ctx),
+              color: shared ? inkOnShared(fill, pal) : inkOn(fill, pal),
+              cursor: zoomable ? "pointer" : "default",
+            }}
             onClick={() => (zoomable ? ctx.zoom(it.id) : ctx.select(item))}
             {...pointer(ctx, item)}
           >
@@ -471,7 +531,7 @@ export function ListView({
                   ) : (
                     <span className="chev" />
                   )}
-                  <Icon name={n.kind === "dir" ? "folder" : "file"} />
+                  <Icon name={kindIcon(n.kind)} />
                   <span className="t">{n.name}</span>
                 </span>
                 <span role="gridcell" className="r">
@@ -482,7 +542,7 @@ export function ListView({
                     className="bar"
                     style={{
                       width: `${n.size > 0 ? Math.max((n.size / big) * 100, MIN_BAR) : 0}%`,
-                      background: colour,
+                      ...paint(n, colour, ctx),
                     }}
                   />
                 </span>
@@ -548,7 +608,7 @@ export function FileTable({ ctx, rows, query, foot }: { ctx: Ctx; rows: FileRow[
               }}
             >
               <span className="nmc">
-                <Icon name={r.kind === "dir" ? "folder" : "file"} />
+                <Icon name={kindIcon(r.kind)} />
                 <span className="t">{query ? <Marked text={r.name} query={query} /> : r.name}</span>
               </span>
               <TailPath className="path" path={tilde(parentPath(r.path), ctx.home)} />

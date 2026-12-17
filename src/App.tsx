@@ -65,6 +65,8 @@ const FILES_LIMIT = 200;
 const SEARCH_DELAY_MS = 150;
 /** Space outside the scan is mentioned once it passes this share of the space in use. */
 const OUTSIDE_NOTE_SHARE = 0.01;
+/** Free space is read again this often while the window is visible; other apps change it all the time. */
+const VOLUME_POLL_MS = 5000;
 
 const GROUPS = {
   all: { label: "All files", ext: null },
@@ -81,6 +83,24 @@ function volumeOf(path: string, volumes: Volume[]): Volume | null {
     if (inside && (!best || v.mountPoint.length > best.mountPoint.length)) best = v;
   }
   return best;
+}
+
+function sameVolumes(a: Volume[], b: Volume[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((v, i) => {
+      const w = b[i];
+      return (
+        w !== undefined &&
+        v.mountPoint === w.mountPoint &&
+        v.name === w.name &&
+        v.total === w.total &&
+        v.available === w.available &&
+        v.used === w.used &&
+        v.isReadOnly === w.isReadOnly
+      );
+    })
+  );
 }
 
 function findPath(tree: VNode | null, path: string): VNode | undefined {
@@ -160,10 +180,33 @@ export default function App() {
 
   /* ---------- backend events and lists ---------- */
 
-  const refreshVolumes = useCallback(() => {
-    listVolumes().then(setVolumes, fail);
-    fullDiskAccess().then(setFda, fail);
+  const readVolumes = useCallback(() => {
+    // An unchanged reading keeps the old array, so nothing re-renders between changes.
+    listVolumes().then((next) => setVolumes((prev) => (sameVolumes(prev, next) ? prev : next)), fail);
   }, [fail]);
+
+  const refreshVolumes = useCallback(() => {
+    readVolumes();
+    fullDiskAccess().then(setFda, fail);
+  }, [fail, readVolumes]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    // WebKit reports the page hidden while the window is minimised, hidden or covered.
+    const sync = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState !== "visible") return;
+      readVolumes();
+      timer = window.setInterval(readVolumes, VOLUME_POLL_MS);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [readVolumes]);
 
   useEffect(() => {
     refreshVolumes();
@@ -206,7 +249,7 @@ export default function App() {
         path,
         name: whole ? vol.name : baseName(path),
         started: Date.now(),
-        used: whole ? vol.total - vol.available : null,
+        used: whole ? vol.used : null,
       });
       setPhase("scanning");
       setProgress(null);
@@ -336,7 +379,7 @@ export default function App() {
 
   const toggle = useCallback(
     (item: Item) => {
-      if (locked(item.path)) return;
+      if (item.kind === "shared" || locked(item.path)) return;
       setBasket((b) => {
         const next = new Map(b);
         if (next.delete(item.id)) return next;
@@ -518,10 +561,11 @@ export default function App() {
     if (cmd && k === "]") return (stop(), goFwd());
     if (cmd && k === "ArrowUp") return (stop(), up());
     if (cmd && !typing && k === "Backspace" && target) return (stop(), toggle(target));
-    if (cmd && !typing && k === "o" && target) return (stop(), run(openPath(target.path)));
-    if (cmd && !typing && e.shiftKey && k.toLowerCase() === "r" && target) return (stop(), run(reveal(target.path)));
-    if (cmd && !typing && e.altKey && (k === "c" || k === "ç") && target)
-      return (stop(), run(navigator.clipboard.writeText(target.path)));
+    const real = target && target.kind !== "shared" ? target : null;
+    if (cmd && !typing && k === "o" && real) return (stop(), run(openPath(real.path)));
+    if (cmd && !typing && e.shiftKey && k.toLowerCase() === "r" && real) return (stop(), run(reveal(real.path)));
+    if (cmd && !typing && e.altKey && (k === "c" || k === "ç") && real)
+      return (stop(), run(navigator.clipboard.writeText(real.path)));
     if (typing || cmd) return;
     if (k === "Backspace") return (stop(), up());
     if (k === "ArrowDown" || k === "ArrowUp") {
@@ -793,6 +837,7 @@ export default function App() {
           x={menu.x}
           y={menu.y}
           locked={locked(menuItem.path)}
+          shared={menuItem.kind === "shared"}
           inBasket={!!menuCover}
           coveredByParent={menuCover !== undefined && menuCover.id !== menuItem.id}
           onOpen={() => {

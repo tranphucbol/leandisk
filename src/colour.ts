@@ -82,6 +82,29 @@ export function hatchStyle(pal: Palette): CSSProperties {
   };
 }
 
+/** How far the ground of a shared node's stripes is mixed toward the sheet. */
+const SHARED_GROUND = 0.6;
+
+/** Blocks shared by clones: stripes of the folder's own colour, so they belong to it yet read as no file. */
+export function sharedSvg(colour: string, pal: Palette): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="6" height="6"><rect width="6" height="6" fill="${mix(colour, pal.sheet, SHARED_GROUND)}"/>` +
+    `<path d="M-1 1l2-2M0 6l6-6M5 7l2-2" stroke="${colour}" stroke-width="1.5"/></svg>`
+  );
+}
+
+export function sharedStyle(colour: string, pal: Palette): CSSProperties {
+  return {
+    backgroundColor: mix(colour, pal.sheet, SHARED_GROUND),
+    backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(sharedSvg(colour, pal))}")`,
+  };
+}
+
+/** The ink for a label on shared stripes: judged on the mid tone between ground and stripe. */
+export function inkOnShared(colour: string, pal: Palette): string {
+  return inkOn(mix(colour, pal.sheet, SHARED_GROUND / 2), pal);
+}
+
 // Hues are ranked by the size each folder had when the scan finished, so deleting never moves a
 // colour to another folder. Sizes are remembered the first time a node is seen after a scan.
 const scanSizes = new Map<number, number>();

@@ -125,8 +125,11 @@ Pills come in three pairs, each a background with its own ink: `--pill-neutral-*
 Reading), `--pill-warning-*` (unreadable folders), `--pill-negative-*` (a failed delete). A pill
 shows a state the app tracks; it is never a label for flavour.
 
-Capacity bars use `--capacity-track` for the whole volume, `--capacity-used` for used space and
-`--basket` for the part the basket would free.
+Capacity bars use `--capacity-track` for the whole volume, `--capacity-used` for the space the
+volume uses itself (`Volume.used`, what `df` prints), `--capacity-used` mixed 40% into the track
+for what the other volumes of its APFS container use (they share its free space), and `--basket`
+for the part the basket would free, at the end of the volume's own part. Every bar is the one
+`Capacity` component in `src/ui.tsx`.
 
 ## Controls and their states
 
@@ -175,6 +178,9 @@ stays readable), the Folders list on the start screen (44px, name over path) and
   more) appear on hover, selection or keyboard focus and take no space at rest.
 - A protected item (part of macOS, the scan root) shows a lock in place of the add button and says
   "Part of macOS" in its detail card. Nothing protected can reach the basket.
+- A `Shared by clones` node (decision 009) is no file: it shows the clones icon and "Shared" in
+  place of the add button, its menu has Open, Reveal, Copy path and the basket item disabled, and
+  its detail card and tooltip say that deleting one copy frees only its own part.
 - The table header is 28px, `--fs-small`, `--muted`, with `--border` under it.
 
 ## Toolbars
@@ -212,9 +218,12 @@ rule is in `design/DESIGN.md` under Colour logic. In short:
    from folders without a second palette.
 5. **Smaller items** (the backend's `rest`) are `--smaller-items` hatched with `--container`, so they
    never look like a folder or a container.
-6. Text on a cell or arc is `--label-dark` or `--label-light`, whichever has the higher contrast on
+6. **Shared by clones** is hatched too, in its own colour from rule 4 over that colour mixed 60%
+   toward `--sheet`: it belongs to its folder like a file, and the stripes say it is no file you
+   can delete. Its label ink is judged on the tone halfway between ground and stripe.
+7. Text on a cell or arc is `--label-dark` or `--label-light`, whichever has the higher contrast on
    that fill.
-7. `--seam` separates sunburst arcs (1px). Treemap cells are inset 1px on each side, so a 2px gap
+8. `--seam` separates sunburst arcs (1px). Treemap cells are inset 1px on each side, so a 2px gap
    of the group header or the sheet shows between them.
 
 No legends: treemap groups and the sunburst's side list name the colours directly. No gridlines,
