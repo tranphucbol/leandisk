@@ -101,6 +101,8 @@ pub enum Failure {
     /// The updater refused to start for this copy, e.g. its path runs through a symlink.
     Unusable(String),
     Unreachable(String),
+    /// The download started but did not finish; the offer stands, so pressing Update retries.
+    Interrupted(String),
     Unverified(String),
     Install(String),
 }
@@ -112,6 +114,9 @@ impl Failure {
                 "This copy of leandisk can't update itself. Install the next version from the DMG."
             }
             Failure::Unreachable(_) => "Couldn't reach GitHub to check for updates.",
+            Failure::Interrupted(_) => {
+                "The download stopped before it finished. Press Update to try again."
+            }
             Failure::Unverified(_) => "This update couldn't be verified, so it wasn't installed.",
             Failure::Install(_) => {
                 "The update couldn't be installed. This version is still in place."
@@ -123,6 +128,7 @@ impl Failure {
         match self {
             Failure::Unusable(detail)
             | Failure::Unreachable(detail)
+            | Failure::Interrupted(detail)
             | Failure::Unverified(detail)
             | Failure::Install(detail) => detail,
         }
@@ -517,7 +523,7 @@ fn download_failure(error: tauri_plugin_updater::Error) -> Failure {
         | E::SignatureUtf8(_)
         | E::SignedVersionMismatch { .. }
         | E::MissingSignedVersion => Failure::Unverified(error.to_string()),
-        other => Failure::Unreachable(other.to_string()),
+        other => Failure::Interrupted(other.to_string()),
     }
 }
 
@@ -1009,6 +1015,21 @@ mod tests {
             vec![Failure::Unverified("signature".into()).status()]
         );
         assert!(updates.install(&source, &sink).is_err());
+    }
+
+    #[test]
+    fn given_each_download_error_when_mapped_then_a_cut_connection_is_told_apart_from_a_bad_signature()
+     {
+        use tauri_plugin_updater::Error as E;
+        let cut = download_failure(E::Network("connection reset".into()));
+        assert!(
+            matches!(&cut, Failure::Interrupted(detail) if detail.contains("connection reset"))
+        );
+        assert!(cut.message().contains("try again"));
+        assert!(matches!(
+            download_failure(E::MissingSignedVersion),
+            Failure::Unverified(_)
+        ));
     }
 
     #[test]

@@ -75,5 +75,9 @@ LEANDISK_UPDATE_ENDPOINT=http://127.0.0.1:8765/serve.json \
 | Offline   | stop the server                                                                          | `Failed { message: "Couldn't reach GitHub…`                     |
 
 Download and restart are pressed in the window (the title-bar chip); the plan's live test lists
-those rows. Afterwards remove `$W` and turn the automatic switch back on if you turned it off: it is
+those rows. A download cut off halfway (stop the server once the chip shows a percentage) answers
+"The download stopped before it finished. Press Update to try again." and the chip offers the
+update again. To press the chip from a script, use Accessibility (`perform action "AXPress"` on the
+button named `Update 0.1.2` in System Events) rather than a mouse click, which lands on whatever
+window is in front. Afterwards remove `$W` and turn the automatic switch back on if you turned it off: it is
 saved in `~/Library/Application Support/com.leandisk.app/updates.json`.
