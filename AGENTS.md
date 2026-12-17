@@ -53,6 +53,10 @@ Never mark work done without a clean `bun run check`. A change to scanning or de
 its live check from `.agents/skills/local-testing/SKILL.md`: totals against `du -skx` and the
 volume's used space, or a delete on a throwaway folder.
 
+`.github/workflows/ci.yml` runs `bun run check` on every push to `main` and every pull request; a
+red run there is a broken `main`. A release does not wait on it, since `release.yml` runs the same
+check on the tagged commit.
+
 ## Working efficiently
 
 Most of a session's tokens go to finding code, not changing it.
@@ -110,6 +114,7 @@ docs/plans/                     TEMPLATE.md only; plans stay local
 design/                         designer's mockups and theme tokens (design/themes/)
 scripts/check.sh                the Verify set, run by `bun run check`
 scripts/latest-json.sh          the update manifest for a release, from its signed payload
+.github/workflows/ci.yml        `bun run check` on pushes to main and on pull requests
 .github/workflows/release.yml   a v* tag builds the universal app and publishes the release
 .github/release-notes-macos.md  install notes every release starts with
 .agents/skills/local-testing/   how to run, check totals and check deletes locally

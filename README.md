@@ -49,6 +49,11 @@ Scanning `/` or another user's folders needs Full Disk Access for the app (Syste
 Privacy & Security > Full Disk Access); without it those folders count as read errors and are
 skipped.
 
+## CI
+
+`.github/workflows/ci.yml` runs `bun run check` on every push to `main` and every pull request, on
+a macOS runner. A newer push cancels the older run.
+
 ## Release
 
 Push a `v<semver>` tag on `main`:
@@ -58,7 +63,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-`.github/workflows/release.yml` runs the checks, builds one universal app, signs its update payload
+`.github/workflows/release.yml` runs the checks itself (it does not wait for CI), builds one universal app, signs its update payload
 with the key in the `release` environment's secrets, and publishes the DMG, the payload and
 `latest.json` as a GitHub release. A tag with a hyphen (`v0.2.0-rc.1`) publishes a prerelease that
 no installed copy is offered. See `docs/decisions/010-leandisk-updates-itself-through-tauri-plugin-updater.md`

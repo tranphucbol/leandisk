@@ -21,7 +21,8 @@ bun run check
 `scripts/check.sh` runs, in order and stopping at the first failure: `bun run format:check`,
 `bun run lint`, `bun run build` (tsc and vite), then in `src-tauri`: `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, `cargo test`. Run a single step on its own while
-iterating; run the whole script before calling the work done.
+iterating; run the whole script before calling the work done. CI (`.github/workflows/ci.yml`) runs
+the same script on every push to `main` and every pull request.
 
 ## Pick the path by what changed
 
@@ -34,6 +35,7 @@ iterating; run the whole script before calling the work done.
 | `src-tauri/src/volumes.rs`                                                               | Gate, then run the app and compare the volume list with `df -h` (system plumbing such as `/System/Volumes/*` must not appear)                                     |
 | `src/` only                                                                              | Gate, then `bun run tauri dev` and look at the screen you changed                                                                                                 |
 | `src-tauri/src/update.rs`, the updater config, `release.yml` or `scripts/latest-json.sh` | Gate (`cargo test update::`), then the local check in [references/update-check.md](references/update-check.md) with a throwaway key; `actionlint` on the workflow |
+| `.github/workflows/ci.yml` or `scripts/check.sh`                                         | `actionlint`, gate, then push and watch the run (`gh run watch`); CI runs the same `bun run check`                                                                |
 | `tauri.conf.json`, capabilities, `Cargo.toml`                                            | Gate, then `bun run tauri build --debug --no-bundle` and launch the binary                                                                                        |
 
 ## What the suites cannot tell you
