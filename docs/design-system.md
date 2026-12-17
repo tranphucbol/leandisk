@@ -63,6 +63,11 @@ A 4px base: `--s1` 4, `--s2` 8, `--s3` 12, `--s4` 16, `--s5` 20, `--s6` 24, `--s
 | `--sheet-inset` | 8px   | Gap between the sheet and the window's right and bottom edges.                                                                          |
 | `--drawer-w`    | 400px | The basket drawer, over the sheet's right side.                                                                                         |
 
+The title bar is three columns: back and forward on the left, the search field (200 to 340px) in
+the middle, and a right-aligned group of the update chip, Rescan and Basket. The search is centred
+over the sheet while both sides fit; when the right group grows (a chip at the minimum width) the
+search narrows and moves left rather than slide under it, and Rescan and Basket never move.
+
 The window opens at 1280×800 and is never smaller than 960×600. At the minimum the sunburst's side
 column narrows to 300px and the charts shrink to the space left; the sidebar and title bar do not
 move.
@@ -71,11 +76,11 @@ move.
 
 | Tier      | Token          | Height | What lives in it                                                                          |
 | --------- | -------------- | ------ | ----------------------------------------------------------------------------------------- |
-| Bar       | `--control-h`  | 28px   | Buttons, the search field, icon buttons, nav rows, the basket button                      |
+| Bar       | `--control-h`  | 28px   | Buttons, the search field, icon buttons, nav rows, the basket button, the update chip     |
 | Row       | (24px)         | 24px   | Row buttons (add, more), small buttons (`.btn.sm`), segmented control buttons, menu items |
 | List row  | `--row-h`      | 32px   | Every table and list row: list view, largest files, search, sunburst's side list, basket  |
 | Tab strip |                | 32px   | The view tabs under the header                                                            |
-| Title bar | `--titlebar-h` | 52px   | Back and forward, search, rescan, basket                                                  |
+| Title bar | `--titlebar-h` | 52px   | Back and forward, search, the update chip, rescan, basket                                 |
 
 A 32px row holds 24px controls with 4px air above and below. A 28px control in a 32px row leaves
 2px and the row looks stuffed; that is why tiers are not mixed.
@@ -112,14 +117,14 @@ every theme, so any of them can carry text on any surface.
 
 Action colours:
 
-| Token        | Use it for                                                                                                | Ink on it        |
-| ------------ | --------------------------------------------------------------------------------------------------------- | ---------------- |
-| `--accent`   | Current tab underline, basket count, a menu item under the pointer, the app mark, the scan's progress bar | `--accent-ink`   |
-| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                                            | `--primary-ink`  |
-| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog                               | `--negative-ink` |
-| `--positive` | Text for something that worked ("34.8 GB freed")                                                          |                  |
-| `--focus`    | The keyboard focus ring, 2px outline                                                                      |                  |
-| `--basket`   | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume                               |                  |
+| Token        | Use it for                                                                                                                        | Ink on it        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `--accent`   | Current tab underline, basket count, a menu item under the pointer, the app mark, the scan's progress bar, the update chip's icon | `--accent-ink`   |
+| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                                                                    | `--primary-ink`  |
+| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog                                                       | `--negative-ink` |
+| `--positive` | Text for something that worked ("34.8 GB freed")                                                                                  |                  |
+| `--focus`    | The keyboard focus ring, 2px outline                                                                                              |                  |
+| `--basket`   | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume                                                       |                  |
 
 Pills come in three pairs, each a background with its own ink: `--pill-neutral-*` (Read only,
 Reading), `--pill-warning-*` (unreadable folders), `--pill-negative-*` (a failed delete). A pill
@@ -133,18 +138,19 @@ for the part the basket would free, at the end of the volume's own part. Every b
 
 ## Controls and their states
 
-| Control            | Rest                                    | Hover                                      | Pressed or current                                       | Disabled                      |
-| ------------------ | --------------------------------------- | ------------------------------------------ | -------------------------------------------------------- | ----------------------------- |
-| `.btn`             | `--sheet`, `--border` outline, `--text` | `--raised`                                 | `--active`                                               | 45% opacity                   |
-| `.btn.ghost`       | no fill, `--muted` text                 | `--raised`, `--text`                       | `--active`                                               | 45% opacity                   |
-| `.btn.primary`     | `--primary` fill, `--primary-ink`       | fill brightened 15%                        |                                                          | 45% opacity                   |
-| `.btn.danger`      | as `.btn`, `--negative` text            | `--raised`                                 | `--active`                                               | 45% opacity                   |
-| `.btn.danger-fill` | `--negative` fill, `--negative-ink`     |                                            |                                                          |                               |
-| `.ibtn` (icon)     | `--muted` glyph, 28×28                  | `--text` 6% over the frame, glyph `--text` |                                                          | 40% opacity                   |
-| `.nav-row`         | `--text`                                | `--text` 5% over `--frame`                 | `aria-current`: `--active`                               |                               |
-| `.tab`             | `--muted`                               | `--text`                                   | `aria-selected`: `--text` and a 2px `--accent` underline |                               |
-| `.seg`             | `--text` 6% track, `--muted` labels     |                                            | pressed: `--sheet` with a `--border` ring                |                               |
-| `.rowbtn`          | `--muted`, 24×24, radius 5              | `--text` 8% over the row, glyph `--text`   | in basket: `--accent` glyph                              | locked: lock glyph, no button |
+| Control            | Rest                                     | Hover                                      | Pressed or current                                          | Disabled                      |
+| ------------------ | ---------------------------------------- | ------------------------------------------ | ----------------------------------------------------------- | ----------------------------- |
+| `.btn`             | `--sheet`, `--border` outline, `--text`  | `--raised`                                 | `--active`                                                  | 45% opacity                   |
+| `.btn.ghost`       | no fill, `--muted` text                  | `--raised`, `--text`                       | `--active`                                                  | 45% opacity                   |
+| `.btn.primary`     | `--primary` fill, `--primary-ink`        | fill brightened 15%                        |                                                             | 45% opacity                   |
+| `.btn.danger`      | as `.btn`, `--negative` text             | `--raised`                                 | `--active`                                                  | 45% opacity                   |
+| `.btn.danger-fill` | `--negative` fill, `--negative-ink`      |                                            |                                                             |                               |
+| `.ibtn` (icon)     | `--muted` glyph, 28×28                   | `--text` 6% over the frame, glyph `--text` |                                                             | 40% opacity                   |
+| `.nav-row`         | `--text`                                 | `--text` 5% over `--frame`                 | `aria-current`: `--active`                                  |                               |
+| `.tab`             | `--muted`                                | `--text`                                   | `aria-selected`: `--text` and a 2px `--accent` underline    |                               |
+| `.seg`             | `--text` 6% track, `--muted` labels      |                                            | pressed: `--sheet` with a `--border` ring                   |                               |
+| `.rowbtn`          | `--muted`, 24×24, radius 5               | `--text` 8% over the row, glyph `--text`   | in basket: `--accent` glyph                                 | locked: lock glyph, no button |
+| `.chip` (update)   | no fill, `--text`, `--accent` icon, 28px | `--text` 6% over the frame                 | downloading: `.chip.progress`, `--muted` text, not a button |                               |
 
 Hover tints (`--text` at 5 to 8% over whatever is underneath) are mixed in CSS, not tokens, so they
 follow every theme without a role of their own.
@@ -155,6 +161,11 @@ follow every theme without a role of their own.
   ellipsis means a dialog or a picker follows.
 - A field keeps its visible label; the search field's label is its magnifier and placeholder,
   nothing else.
+- The update chip is the window's one piece of news. It shows only while there is something to do
+  ("Update 0.2.0", "Restart to update 0.2.0") or to wait for ("Downloading 42%"), and is absent
+  otherwise: no "Up to date" chip, no badge on the app mark. Its icon is the accent; its text stays
+  `--text`, so it reads as a quiet bar button, not a second primary action. The icon is the same
+  download arrow in every phase: a restart arrow would repeat Rescan's icon right beside it.
 
 ## List rows
 
@@ -198,7 +209,16 @@ is the only shadow in the system, because these are the only things that float.
 - Context menu items are 24px; the item under the pointer is `--accent` with `--accent-ink`, as in
   macOS. Groups are split with one `--rule`.
 - A dialog dims the window with `--scrim` and is 420px wide with `--radius-window`. Cancel sits
-  left of the action and takes the initial focus, so Return never deletes.
+  left of the action and takes the initial focus, so Return never deletes. A dialog that only
+  informs has one primary OK, focused.
+- A dialog's title is the outcome as a sentence ("leandisk is up to date", "This update couldn't be
+  verified, so it wasn't installed."); the paragraph under it says what to do next. Technical detail
+  from the backend goes under that in `--fs-small` `--muted` (`.dialog .detail`).
+- A link out of the app (the release notes) is a `.btn.ghost` at the dialog's left edge
+  (`.bt .lead`), away from the buttons that decide.
+- Updates use two dialogs. The answer to a check (current, available, ready, can't update here,
+  failed) and the restart confirmation, which says the scan and the basket are cleared and that
+  macOS may drop Full Disk Access (ad-hoc signed builds, decision 012).
 - The basket drawer covers the sheet's right side, `--drawer-w` wide; the chart behind it stays
   visible.
 

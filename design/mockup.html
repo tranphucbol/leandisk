@@ -405,19 +405,25 @@ body.shot .win { margin: 0; border-radius: 0; }
 .side-foot u { text-decoration: none; color: var(--text); }
 
 /* title bar */
-.top { grid-column: 2; display: flex; align-items: center; gap: 8px; padding: 0 var(--sheet-inset) 0 6px; min-width: 0; }
+.top { grid-column: 2; display: grid; grid-template-columns: 1fr minmax(200px, 340px) 1fr; align-items: center; column-gap: 12px; padding: 0 var(--sheet-inset) 0 6px; min-width: 0; }
+.top-l, .top-r { display: flex; align-items: center; gap: 8px; }
+.top-r { justify-content: flex-end; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 10px 0 8px; border-radius: var(--radius-control); font-weight: var(--weight-medium); white-space: nowrap; }
+.chip svg { color: var(--accent); }
+.chip:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.chip.progress { color: var(--muted); font-weight: var(--weight-regular); }
+.chip.progress svg { color: var(--muted); }
 .ibtn { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: var(--radius-control); color: var(--muted); flex: none; }
 .ibtn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
 .ibtn[disabled] { opacity: .4; }
-.search { position: absolute; left: calc(var(--sidebar-w) + (1280px - var(--sidebar-w)) / 2 - 170px); top: 12px; width: 340px; height: var(--control-h); display: flex; align-items: center; gap: 6px;
+.search { min-width: 0; height: var(--control-h); display: flex; align-items: center; gap: 6px;
   padding: 0 8px 0 9px; border-radius: 7px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted); }
 .search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--text); height: 28px; }
 .search input::placeholder { color: var(--faint); }
 .search:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 35%, transparent); background: var(--sheet); }
 .search kbd, kbd { font: var(--fs-tiny)/1 var(--font); color: var(--faint); }
 .search.off { opacity: .7; }
-.top .spacer { flex: 1; }
-.basket-btn { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 8px; border-radius: var(--radius-control); }
+.basket-btn { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 8px; border-radius: var(--radius-control); flex: none; white-space: nowrap; }
 .basket-btn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .basket-btn .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: var(--fs-tiny); font-weight: var(--weight-strong); display: inline-grid; place-items: center; }
 .basket-btn .z { color: var(--muted); }
@@ -612,6 +618,8 @@ h1 .sz { font-weight: var(--weight-regular); color: var(--muted); margin-left: 1
 .dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .dialog li span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dialog .bt { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dialog .bt .lead { margin-right: auto; }
+.dialog .detail { color: var(--muted); font-size: var(--fs-small); }
 .done-fig { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; }
 .done-fig .big { margin: 0; color: var(--positive); }
 .pop { position: absolute; z-index: 45; left: 12px; bottom: 64px; width: 400px; background: var(--sheet); border-radius: 12px; box-shadow: var(--float-shadow); padding: 18px 20px; }
@@ -894,6 +902,14 @@ const STATES = {
   doneTrash:   { label: 'After Trash', set: () => ({ view: 'sunburst', root: P('/Users/minh') }), run: 'trash' },
   doneDelete:  { label: 'After delete', set: () => ({ view: 'sunburst', root: P('/Users/minh') }), run: 'delete' },
   fda:         { label: 'Full Disk Access', set: () => ({ view: 'sunburst', root: ROOT, fda: true, basket: [] }) },
+  updAvailable: { label: 'Update chip', set: () => ({ view: 'sunburst', root: ROOT, basket: [], update: { phase: 'available', version: NEXT_VERSION } }) },
+  updDownloading: { label: 'Downloading', set: () => ({ view: 'sunburst', root: ROOT, basket: [], update: { phase: 'downloading', version: NEXT_VERSION, received: 7.4e6, total: 17.6e6 } }) },
+  updReady:    { label: 'Ready to restart', set: () => ({ view: 'sunburst', root: ROOT, basket: [], update: { phase: 'ready', version: NEXT_VERSION } }) },
+  updRestart:  { label: 'Restart confirm', set: () => ({ view: 'sunburst', root: ROOT, update: { phase: 'ready', version: NEXT_VERSION }, dialog: 'restart' }) },
+  ansCurrent:  { label: 'Up to date', set: () => ({ view: 'sunburst', root: ROOT, basket: [], answer: { phase: 'current', version: APP_VERSION } }) },
+  ansAvailable: { label: 'Update available', set: () => ({ view: 'sunburst', root: ROOT, basket: [], update: { phase: 'available', version: NEXT_VERSION }, answer: { phase: 'available', version: NEXT_VERSION } }) },
+  ansUnsupported: { label: 'Can’t update', set: () => ({ view: 'sunburst', root: ROOT, basket: [], answer: { phase: 'unsupported', reason: 'diskImage' } }) },
+  ansFailed:   { label: 'Update failed', set: () => ({ view: 'sunburst', root: ROOT, basket: [], answer: { phase: 'failed', message: 'This update couldn’t be verified, so it wasn’t installed.', detail: 'The signature doesn’t match the key this copy of leandisk trusts.' } }) },
 };
 function basketIds() { return BASKET_DEFAULT.map(p => P(p).id); }
 // What the backend reports after a delete: each item on its own, the tree without the removed nodes.
@@ -911,7 +927,7 @@ function runDelete(mode) {
 function applyState(name) {
   ROOT = buildTree(); reindex(); HUES = null; HD.available = HD_AVAILABLE_AT_SCAN;
   Object.assign(S, { screen: 'results', view: 'sunburst', root: ROOT, hover: null, sel: null, basket: basketIds(), expanded: new Set(), search: '',
-    menu: null, drawer: null, dialog: null, fda: false, filter: 'all', hist: [], lastRun: null }, STATES[name].set());
+    menu: null, drawer: null, dialog: null, fda: false, filter: 'all', hist: [], lastRun: null, update: null, answer: null }, STATES[name].set());
   S.state = name;
   if (STATES[name].run) { readPalette(); runDelete(STATES[name].run); }
   render();
@@ -954,14 +970,47 @@ function renderTop() {
   const scanned = S.screen === 'results';
   const n = basketNodes().length;
   document.getElementById('top').innerHTML = `
-    <button class="ibtn" aria-label="Back" ${scanned && S.root !== ROOT ? '' : 'disabled'} data-act="up">${IC.back}</button>
-    <button class="ibtn" aria-label="Forward" disabled>${IC.fwd}</button>
+    <div class="top-l"><button class="ibtn" aria-label="Back" ${scanned && S.root !== ROOT ? '' : 'disabled'} data-act="up">${IC.back}</button>
+    <button class="ibtn" aria-label="Forward" disabled>${IC.fwd}</button></div>
     <label class="search ${scanned ? '' : 'off'}">${IC.search}<input id="q" ${scanned ? '' : 'disabled'} placeholder="${scanned ? 'Search names or extensions' : 'Search after a scan'}" value="${esc(S.search)}" aria-label="Search"><kbd>⌘F</kbd></label>
-    <span class="spacer"></span>
+    <div class="top-r">${chipHTML()}
     <button class="ibtn" aria-label="Rescan" ${scanned ? '' : 'disabled'} title="Rescan (⌘R)">${IC.rescan}</button>
-    <button class="basket-btn" data-act="basket" ${scanned ? '' : 'disabled'} title="Basket (⇧⌘B)">${IC.basket}<span>Basket</span>${n ? `<span class="n num">${n}</span><span class="num">${szt(basketSize())}</span>` : '<span class="z">empty</span>'}</button>`;
+    <button class="basket-btn" data-act="basket" ${scanned ? '' : 'disabled'} title="Basket (⇧⌘B)">${IC.basket}<span>Basket</span>${n ? `<span class="n num">${n}</span><span class="num">${szt(basketSize())}</span>` : '<span class="z">empty</span>'}</button></div>`;
   const q = document.getElementById('q');
   q.addEventListener('input', e => { S.search = e.target.value; if (S.search) { S.view = 'search'; } else if (S.view === 'search') S.view = 'sunburst'; renderSheet(); renderFloat(); q.focus(); });
+}
+
+/* ---------- update chip and dialogs ---------- */
+const APP_VERSION = '0.1.0', NEXT_VERSION = '0.2.0';
+function chipHTML() {
+  const u = S.update;
+  if (!u) return '';
+  if (u.phase === 'available') return `<button class="chip" data-act="upd-download">${IC.down}Update ${u.version}</button>`;
+  if (u.phase === 'downloading') return `<span class="chip progress" role="status">${IC.down}<span>Downloading${u.total ? ` <span class="num">${Math.floor(u.received / u.total * 100)}%</span>` : '…'}</span></span>`;
+  if (u.phase === 'ready') return `<button class="chip" data-act="upd-restart">${IC.down}Restart to update ${u.version}</button>`;
+  return '';
+}
+const UNSUPPORTED = {
+  diskImage: 'leandisk is running from a disk image. Drag it to Applications and reopen it.',
+  translocated: 'macOS is running leandisk from a temporary copy. Move it to Applications and reopen it.',
+  notWritable: 'leandisk can’t write to the folder it’s in. Install the next version from the DMG.',
+  unpackaged: 'This is a development build.',
+};
+function updateDialogHTML() {
+  const wrap = (h, body, bt, alert) => `<div class="scrim"><div class="dialog" role="${alert ? 'alertdialog' : 'dialog'}" aria-labelledby="dlg-t"><h2 id="dlg-t">${h}</h2>${body}<div class="bt">${bt}</div></div></div>`;
+  const ok = '<button class="btn primary" data-act="dlg-cancel">OK</button>';
+  const a = S.answer;
+  if (S.dialog === 'restart') return wrap(`Restart to install leandisk ${NEXT_VERSION}?`,
+    '<p>leandisk quits and opens again. The current scan and the basket are cleared.</p><p>If leandisk has Full Disk Access, macOS may forget it after the update. Then switch leandisk off and on in Privacy &amp; Security, Full Disk Access.</p>',
+    '<button class="btn" data-act="dlg-cancel">Cancel</button><button class="btn primary" data-act="dlg-cancel">Restart</button>', true);
+  if (!a) return '';
+  if (a.phase === 'current') return wrap('leandisk is up to date', `<p>leandisk ${a.version} is the latest version.</p>`, ok);
+  if (a.phase === 'unsupported') return wrap('leandisk can’t update itself', `<p>${UNSUPPORTED[a.reason]}</p>`, ok);
+  if (a.phase === 'failed') return wrap(esc(a.message), `<p class="detail">${esc(a.detail)}</p>`, ok, true);
+  const ready = a.phase === 'ready';
+  return wrap(ready ? `leandisk ${a.version} is ready to install` : `leandisk ${a.version} is available`,
+    `<p>${ready ? 'It installs when leandisk restarts.' : 'It downloads in the background, then asks to restart.'}</p>`,
+    `<button class="btn ghost lead">Release notes</button><button class="btn" data-act="dlg-cancel">Not now</button><button class="btn primary" data-act="${ready ? 'upd-restart' : 'upd-download'}">${ready ? 'Restart to update' : 'Download'}</button>`);
 }
 
 /* ---------- sheet: header ---------- */
@@ -1245,6 +1294,7 @@ function renderFloat() {
       <ul>${ns.slice(0, 3).map(n => `<li><span>${esc(n.name)}</span><span class="num u">${szt(n.size)}</span></li>`).join('')}${ns.length > 3 ? `<li><span class="u">and ${ns.length - 3} more</span><span></span></li>` : ''}</ul>
       <div class="bt"><button class="btn" data-act="dlg-cancel">Cancel</button><button class="btn danger-fill" data-act="dlg-delete">Delete permanently</button></div></div></div>`;
   }
+  h += updateDialogHTML();
   if (S.fda) {
     h += `<div class="pop" role="dialog" aria-labelledby="fda-t"><h2 id="fda-t">${UNREADABLE_COUNT} folders couldn’t be read</h2>
       <p>macOS keeps these folders private until leandisk has Full Disk Access, so their sizes are missing from the map.</p>
@@ -1320,10 +1370,12 @@ win.addEventListener('click', e => {
     case 'filter': S.filter = t.dataset.f; break;
     case 'clear': S.search = ''; S.view = 'sunburst'; break;
     case 'basket': S.drawer = S.drawer ? null : 'review'; break;
+    case 'upd-download': S.answer = null; S.update = { phase: 'downloading', version: NEXT_VERSION, received: 7.4e6, total: 17.6e6 }; break;
+    case 'upd-restart': S.answer = null; S.dialog = 'restart'; break;
     case 'close-drawer': S.drawer = null; S.dialog = null; S.lastRun = null; break;
     case 'trash': runDelete('trash'); break;
     case 'ask-delete': S.dialog = 'delete'; break;
-    case 'dlg-cancel': S.dialog = null; break;
+    case 'dlg-cancel': S.dialog = null; S.answer = null; break;
     case 'dlg-delete': runDelete('delete'); break;
     case 'fda': S.fda = !S.fda; break;
     case 'fda-close': case 'fda-open': S.fda = false; break;
@@ -1351,7 +1403,7 @@ document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key === 'f') { e.preventDefault(); document.getElementById('q').focus(); return; }
   if (e.target.tagName === 'INPUT' && e.key !== 'Escape') return;
-  if (e.key === 'Escape') { if (S.dialog) S.dialog = null; else if (S.menu) S.menu = null; else if (S.fda) S.fda = false; else if (S.drawer) S.drawer = null; else if (S.search) { S.search = ''; S.view = 'sunburst'; } render(); return; }
+  if (e.key === 'Escape') { if (S.answer) S.answer = null; else if (S.dialog) S.dialog = null; else if (S.menu) S.menu = null; else if (S.fda) S.fda = false; else if (S.drawer) S.drawer = null; else if (S.search) { S.search = ''; S.view = 'sunburst'; } render(); return; }
   if (S.screen !== 'results') return;
   if (mod && /^[1-4]$/.test(e.key)) { e.preventDefault(); S.view = ['sunburst', 'treemap', 'list', 'largest'][+e.key - 1]; render(); return; }
   if (mod && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); S.drawer = S.drawer ? null : 'review'; render(); return; }

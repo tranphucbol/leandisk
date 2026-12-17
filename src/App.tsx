@@ -4,6 +4,7 @@ import {
   cancelScan,
   chooseFolder,
   deleteItems,
+  downloadUpdate,
   fullDiskAccess,
   largestFiles,
   listVolumes,
@@ -11,12 +12,16 @@ import {
   nodeView,
   onScanDone,
   onScanProgress,
+  onUpdateAnswer,
+  onUpdateState,
   openFullDiskAccessSettings,
   openPath,
   quickPlaces,
+  restartToUpdate,
   reveal,
   search,
   startScan,
+  updateStatus,
   type FileRow,
   type FullDiskAccess,
   type NodeInfo,
@@ -25,11 +30,24 @@ import {
   type ScanProgress,
   type SearchResult,
   type Unreadable,
+  type UpdateStatus,
   type Volume,
 } from "./api";
 import { Crumbs, Head, Sidebar, Tabs, TitleBar } from "./chrome";
 import { assignHues, forgetScanSizes, readPalette } from "./colour";
-import { ConfirmDelete, Done, FdaPop, Menu, Review, Tip, type LastRun } from "./floating";
+import {
+  ConfirmDelete,
+  ConfirmRestart,
+  Done,
+  FdaPop,
+  Menu,
+  Review,
+  Tip,
+  UpdateAnswer,
+  isAnswer,
+  type LastRun,
+  type UpdateAnswerStatus,
+} from "./floating";
 import { formatCount, plural, sizeText } from "./format";
 import { Scanning, Start } from "./screens";
 import type { Ctx, ViewName } from "./store";
@@ -156,6 +174,10 @@ export default function App() {
   const [fdaOpen, setFdaOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
+  const [update, setUpdate] = useState<UpdateStatus>({ phase: "idle" });
+  const [answer, setAnswer] = useState<UpdateAnswerStatus | null>(null);
+  const [restartAsk, setRestartAsk] = useState(false);
+  const [restarting, setRestarting] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
   /** Events from scans older than this are dropped; generations only grow. */
@@ -240,6 +262,46 @@ export default function App() {
       doneOff.then((off) => off(), fail);
     };
   }, [fail, refreshVolumes]);
+
+  useEffect(() => {
+    let heard = false;
+    const stateOff = onUpdateState((s) => {
+      heard = true;
+      setUpdate(s);
+    });
+    const answerOff = onUpdateAnswer((s) => {
+      if (isAnswer(s)) setAnswer(s);
+    });
+    updateStatus().then((s) => heard || setUpdate(s), fail);
+    return () => {
+      stateOff.then((off) => off(), fail);
+      answerOff.then((off) => off(), fail);
+    };
+  }, [fail]);
+
+  /** A failure the backend explains arrives as an update-answer; this covers a refusal it sends no answer for. */
+  const updateFailed = useCallback((e: unknown) => {
+    setAnswer((a) => a ?? { phase: "failed", message: "The update didn’t go through.", detail: String(e) });
+  }, []);
+
+  const startDownload = useCallback(() => {
+    setAnswer(null);
+    downloadUpdate().catch(updateFailed);
+  }, [updateFailed]);
+
+  const askRestart = useCallback(() => {
+    setAnswer(null);
+    setRestartAsk(true);
+  }, []);
+
+  const restart = useCallback(() => {
+    setRestarting(true);
+    restartToUpdate().catch((e: unknown) => {
+      setRestarting(false);
+      setRestartAsk(false);
+      updateFailed(e);
+    });
+  }, [updateFailed]);
 
   const beginScan = useCallback(
     (path: string) => {
@@ -535,7 +597,9 @@ export default function App() {
     const target = sel;
     const stop = () => e.preventDefault();
     if (k === "Escape") {
-      if (confirming) setConfirming(false);
+      if (answer) setAnswer(null);
+      else if (restartAsk) setRestartAsk(restarting);
+      else if (confirming) setConfirming(false);
       else if (menu) setMenu(null);
       else if (fdaOpen) setFdaOpen(false);
       else if (drawer) setDrawer(null);
@@ -543,7 +607,7 @@ export default function App() {
       else setSel(null);
       return;
     }
-    if (confirming) return;
+    if (confirming || answer || restartAsk) return;
     if (cmd && k === "f") return (stop(), searchRef.current?.focus());
     if (cmd && e.shiftKey && k.toLowerCase() === "o") return (stop(), scanFolder());
     if (cmd && e.shiftKey && k.toLowerCase() === "b") return (stop(), setDrawer(drawer ? null : "review"));
@@ -814,6 +878,9 @@ export default function App() {
         basketCount={basket.size}
         basketSize={basketSize}
         onBasket={() => setDrawer(drawer ? null : "review")}
+        update={update}
+        onDownload={startDownload}
+        onRestart={askRestart}
       />
       <main className="sheet">
         {notice && phase !== "start" ? (
@@ -892,6 +959,23 @@ export default function App() {
           total={basketSize}
           onCancel={() => setConfirming(false)}
           onDelete={() => remove("delete", basketItems)}
+        />
+      ) : null}
+      {restartAsk && update.phase === "ready" ? (
+        <ConfirmRestart
+          version={update.version}
+          busy={restarting}
+          onCancel={() => setRestartAsk(restarting)}
+          onRestart={restart}
+        />
+      ) : null}
+      {answer ? (
+        <UpdateAnswer
+          status={answer}
+          onClose={() => setAnswer(null)}
+          onDownload={startDownload}
+          onRestart={askRestart}
+          onReleasePage={(url) => run(openPath(url))}
         />
       ) : null}
       {fdaOpen ? (

@@ -240,15 +240,29 @@ input {
 }
 
 /* title bar */
+/* Three columns keep the search centred over the sheet; when the right group grows (an update chip at
+   the minimum width) the search narrows and shifts instead of sliding under it. */
 .top {
   grid-column: 2;
   grid-row: 1;
+  display: grid;
+  grid-template-columns: 1fr minmax(200px, 340px) 1fr;
+  align-items: center;
+  column-gap: var(--s3);
+  padding: 0 var(--sheet-inset) 0 6px;
+  min-width: 0;
+  /* Positioned so it paints above the window-wide .drag strip, which would otherwise take its clicks. */
+  position: relative;
+}
+.top-l,
+.top-r {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  padding: 0 var(--sheet-inset) 0 6px;
-  min-width: 0;
-  position: relative;
+  height: 100%;
+}
+.top-r {
+  justify-content: flex-end;
 }
 .ibtn {
   width: var(--control-h);
@@ -268,10 +282,7 @@ input {
   opacity: 0.4;
 }
 .search {
-  position: absolute;
-  left: calc(50% - 170px);
-  top: var(--s3);
-  width: 340px;
+  min-width: 0;
   height: var(--control-h);
   display: flex;
   align-items: center;
@@ -304,8 +315,30 @@ kbd {
 .search.off {
   opacity: 0.7;
 }
-.top .spacer {
-  flex: 1;
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 10px 0 var(--s2);
+  border-radius: var(--radius-control);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  flex: none;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.chip svg {
+  color: var(--accent);
+}
+.chip:hover:not([disabled]) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.chip.progress {
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+}
+.chip.progress svg {
+  color: var(--muted);
 }
 .basket-btn {
   display: inline-flex;
@@ -1513,6 +1546,14 @@ button.rowbtn:hover:not([disabled]) {
   justify-content: flex-end;
   gap: var(--s2);
   margin-top: 18px;
+}
+.dialog .bt .lead {
+  margin-right: auto;
+}
+.dialog .detail {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
 }
 .done-fig {
   display: flex;

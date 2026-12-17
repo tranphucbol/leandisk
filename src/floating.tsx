@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { FullDiskAccess, Unreadable, Volume } from "./api";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { FullDiskAccess, Ineligibility, Unreadable, UpdateStatus, Volume } from "./api";
 import { formatCount, plural, sizeText } from "./format";
 import { SHARED_NOTE, parentPath, tilde, type Item } from "./tree";
 import { Capacity, Icon, Size, TailPath } from "./ui";
@@ -391,6 +391,129 @@ export function FdaPop(props: {
             Open Full Disk Access settings
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Asked before restarting: installing quits the app, and the scan and the basket live only in memory. */
+export function ConfirmRestart(props: { version: string; busy: boolean; onCancel: () => void; onRestart: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => cancel.current?.focus(), []);
+  return (
+    <div className="scrim" onClick={props.onCancel}>
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="dlg-t"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => trapFocus(e)}
+      >
+        <h2 id="dlg-t">Restart to install leandisk {props.version}?</h2>
+        <p>leandisk quits and opens again. The current scan and the basket are cleared.</p>
+        <p>
+          If leandisk has Full Disk Access, macOS may forget it after the update. Then switch leandisk off and on in
+          Privacy &amp; Security, Full Disk Access.
+        </p>
+        <div className="bt">
+          <button className="btn" ref={cancel} disabled={props.busy} onClick={props.onCancel}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={props.busy} onClick={props.onRestart}>
+            {props.busy ? "Restarting…" : "Restart"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const UNSUPPORTED: Record<Ineligibility, string> = {
+  diskImage: "leandisk is running from a disk image. Drag it to Applications and reopen it.",
+  translocated: "macOS is running leandisk from a temporary copy. Move it to Applications and reopen it.",
+  notWritable: "leandisk can’t write to the folder it’s in. Install the next version from the DMG.",
+  unpackaged: "This is a development build.",
+};
+
+/** The phases a manual check or a failed download owes the user a dialog for. */
+export type UpdateAnswerStatus = Extract<
+  UpdateStatus,
+  { phase: "current" | "available" | "ready" | "unsupported" | "failed" }
+>;
+
+export function isAnswer(s: UpdateStatus): s is UpdateAnswerStatus {
+  return ["current", "available", "ready", "unsupported", "failed"].includes(s.phase);
+}
+
+export function UpdateAnswer(props: {
+  status: UpdateAnswerStatus;
+  onClose: () => void;
+  onDownload: () => void;
+  onRestart: () => void;
+  onReleasePage: (url: string) => void;
+}) {
+  const s = props.status;
+  const main = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => main.current?.focus(), []);
+  const ok = (
+    <button className="btn primary" ref={main} onClick={props.onClose}>
+      OK
+    </button>
+  );
+  let title: string;
+  let body: ReactNode;
+  let buttons: ReactNode = ok;
+  switch (s.phase) {
+    case "current":
+      title = "leandisk is up to date";
+      body = <p>leandisk {s.version} is the latest version.</p>;
+      break;
+    case "unsupported":
+      title = "leandisk can’t update itself";
+      body = <p>{UNSUPPORTED[s.reason]}</p>;
+      break;
+    case "failed":
+      title = s.message;
+      body = s.detail ? <p className="detail">{s.detail}</p> : null;
+      break;
+    case "available":
+    case "ready": {
+      const ready = s.phase === "ready";
+      const page = s.releasePage;
+      title = ready ? `leandisk ${s.version} is ready to install` : `leandisk ${s.version} is available`;
+      body = (
+        <p>{ready ? "It installs when leandisk restarts." : "It downloads in the background, then asks to restart."}</p>
+      );
+      buttons = (
+        <>
+          <button className="btn ghost lead" onClick={() => props.onReleasePage(page)}>
+            Release notes
+          </button>
+          <button className="btn" onClick={props.onClose}>
+            Not now
+          </button>
+          <button className="btn primary" ref={main} onClick={ready ? props.onRestart : props.onDownload}>
+            {ready ? "Restart to update" : "Download"}
+          </button>
+        </>
+      );
+      break;
+    }
+  }
+  return (
+    <div className="scrim" onClick={props.onClose}>
+      <div
+        className="dialog"
+        role={s.phase === "failed" ? "alertdialog" : "dialog"}
+        aria-modal="true"
+        aria-labelledby="dlg-t"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => trapFocus(e)}
+      >
+        <h2 id="dlg-t">{title}</h2>
+        {body}
+        <div className="bt">{buttons}</div>
       </div>
     </div>
   );

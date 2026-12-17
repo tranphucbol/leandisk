@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import type { FullDiskAccess, NodeInfo, Place, Volume } from "./api";
+import type { FullDiskAccess, NodeInfo, Place, UpdateStatus, Volume } from "./api";
 import { plural, sizeText } from "./format";
 import type { ViewName } from "./store";
 import { SYSTEM_THEME, THEMES } from "./theme";
@@ -132,15 +132,26 @@ export function TitleBar({
   basketCount: number;
   basketSize: number;
   onBasket: () => void;
+  update: UpdateStatus;
+  onDownload: () => void;
+  onRestart: () => void;
 }) {
   return (
     <div className="top" data-tauri-drag-region>
-      <button className="ibtn" aria-label="Back" title="Back (⌘[)" disabled={!props.canBack} onClick={props.onBack}>
-        <Icon name="back" />
-      </button>
-      <button className="ibtn" aria-label="Forward" title="Forward (⌘])" disabled={!props.canFwd} onClick={props.onFwd}>
-        <Icon name="fwd" />
-      </button>
+      <div className="top-l" data-tauri-drag-region>
+        <button className="ibtn" aria-label="Back" title="Back (⌘[)" disabled={!props.canBack} onClick={props.onBack}>
+          <Icon name="back" />
+        </button>
+        <button
+          className="ibtn"
+          aria-label="Forward"
+          title="Forward (⌘])"
+          disabled={!props.canFwd}
+          onClick={props.onFwd}
+        >
+          <Icon name="fwd" />
+        </button>
+      </div>
       <label className={props.searchable ? "search" : "search off"}>
         <Icon name="search" size={14} />
         <input
@@ -156,30 +167,62 @@ export function TitleBar({
         />
         <kbd>⌘F</kbd>
       </label>
-      <span className="spacer" data-tauri-drag-region />
-      <button
-        className="ibtn"
-        aria-label="Rescan"
-        title="Rescan (⌘R)"
-        disabled={!props.canRescan}
-        onClick={props.onRescan}
-      >
-        <Icon name="rescan" />
-      </button>
-      <button className="basket-btn" onClick={props.onBasket} title="Basket (⇧⌘B)">
-        <Icon name="basket" />
-        Basket
-        {props.basketCount > 0 ? (
-          <>
-            <span className="n">{props.basketCount}</span>
-            <span className="num">{sizeText(props.basketSize)}</span>
-          </>
-        ) : (
-          <span className="z">empty</span>
-        )}
-      </button>
+      <div className="top-r" data-tauri-drag-region>
+        <UpdateChip status={props.update} onDownload={props.onDownload} onRestart={props.onRestart} />
+        <button
+          className="ibtn"
+          aria-label="Rescan"
+          title="Rescan (⌘R)"
+          disabled={!props.canRescan}
+          onClick={props.onRescan}
+        >
+          <Icon name="rescan" />
+        </button>
+        <button className="basket-btn" onClick={props.onBasket} title="Basket (⇧⌘B)">
+          <Icon name="basket" />
+          Basket
+          {props.basketCount > 0 ? (
+            <>
+              <span className="n">{props.basketCount}</span>
+              <span className="num">{sizeText(props.basketSize)}</span>
+            </>
+          ) : (
+            <span className="z">empty</span>
+          )}
+        </button>
+      </div>
     </div>
   );
+}
+
+/** Sits left of Rescan in the right-aligned group, so a chip coming and going never moves Rescan or Basket. */
+function UpdateChip(props: { status: UpdateStatus; onDownload: () => void; onRestart: () => void }) {
+  const s = props.status;
+  if (s.phase === "available")
+    return (
+      <button className="chip" onClick={props.onDownload} title={`Download leandisk ${s.version}`}>
+        <Icon name="down" />
+        Update {s.version}
+      </button>
+    );
+  if (s.phase === "downloading")
+    return (
+      <span className="chip progress" role="status">
+        <Icon name="down" />
+        <span>
+          Downloading
+          {s.total ? <span className="num"> {Math.min(100, Math.floor((s.received / s.total) * 100))}%</span> : "…"}
+        </span>
+      </span>
+    );
+  if (s.phase === "ready")
+    return (
+      <button className="chip" onClick={props.onRestart}>
+        <Icon name="down" />
+        Restart to update {s.version}
+      </button>
+    );
+  return null;
 }
 
 const TABS: { id: ViewName; label: string; key: string }[] = [

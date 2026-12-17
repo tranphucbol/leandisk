@@ -34,7 +34,7 @@ view, so "the blue one" means the same folder in the sunburst, the treemap and t
 
 ```text
 +-- 228 sidebar ---+------------------------ sheet --------------------------------+
-| traffic lights   | back fwd        [ search names or extensions  ⌘F ]  ⟳ Basket |  52 title bar, drag region
+| traffic lights   | back fwd   [ search names or extensions ⌘F ]  (update) ⟳ Basket |  52 title bar, drag region
 | Disks            | +-----------------------------------------------------------+ |
 |  Macintosh HD    | | Macintosh HD > Users > minh                breadcrumbs    | |
 |  ▬▬▬▬▬▬▬▬▬▬▬▬▬   | | minh 300.4 GB                         [Reveal] [Add]       | |
@@ -53,7 +53,8 @@ view, so "the blue one" means the same folder in the sunburst, the treemap and t
   Scan a folder…, and at the foot the Full Disk Access hint, shown only when folders could not be
   read.
 - The sheet is inset 8px from the window's right and bottom edges with a 12px radius. Search is
-  centred over the sheet, not the window. The basket drawer (400px) slides over the sheet's right
+  centred over the sheet, not the window, in the middle of three title-bar columns; the update chip
+  sits left of Rescan in the right column, so it can appear without moving Rescan or Basket. The basket drawer (400px) slides over the sheet's right
   side; the sidebar stays visible so the capacity bar keeps answering.
 - At the 960px minimum (not drawn) the sunburst's side column narrows to 300px, the chart shrinks
   to the height left, and the treemap fills what is left; the sidebar and title bar do not move.
@@ -71,6 +72,9 @@ view, so "the blue one" means the same folder in the sunburst, the treemap and t
 | Confirm | Delete permanently dialog listing what will go |
 | After Trash, after delete | Drawer: what was freed, what failed and why, the next step |
 | Full Disk Access | Popover from the sidebar hint with the steps and the folders that were skipped |
+| Update chip | Title bar: "Update 0.2.0" (downloads), "Downloading 42%", "Restart to update 0.2.0"; absent in every other phase |
+| Restart confirm | Restarting clears the scan and the basket; macOS may forget Full Disk Access (ad-hoc builds) |
+| Update answers | The result of Check for Updates…: up to date, available (Download, Release notes), can't update here (disk image, temporary copy, read-only folder, development build), failed with the backend's detail |
 
 ## The views
 

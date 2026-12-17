@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const STATES = ["start", "scanning", "sunburst", "treemap", "list", "largest", "search", "searchEmpty", "basket", "confirm", "doneTrash", "doneDelete", "fda"];
+const STATES = ["start", "scanning", "sunburst", "treemap", "list", "largest", "search", "searchEmpty", "basket", "confirm", "doneTrash", "doneDelete", "fda", "updAvailable", "updDownloading", "updReady", "updRestart", "ansCurrent", "ansAvailable", "ansUnsupported", "ansFailed"];
 const FULL = ["leandisk-light", "leandisk-dark"];
 const CHART_STATES = ["sunburst", "treemap", "list"];
 const POOL = 6;
