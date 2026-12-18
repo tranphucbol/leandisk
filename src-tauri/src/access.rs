@@ -45,6 +45,10 @@ const SETTINGS_ATTEMPTS: [&[&str]; 4] = [
     &["-n", "-b", SYSTEM_SETTINGS, FULL_DISK_ACCESS_PANE],
     &["-n", "-b", SYSTEM_SETTINGS, PRIVACY_SECURITY_PANE],
 ];
+/// How `open` reports error -1712. After it, another URL to the same stuck instance would only wait
+/// two more seconds, so only the attempts that start a fresh one are left.
+const APPLE_EVENT_TIMED_OUT: &str = "-1712";
+const NEW_INSTANCE: &str = "-n";
 
 /// Opens System Settings at the Full Disk Access list. Blocks for up to a few seconds per failed
 /// attempt, so call it off the main thread.
@@ -72,10 +76,17 @@ fn open_first(
     attempts: &[&[&str]],
     mut run: impl FnMut(&[&str]) -> std::result::Result<(), String>,
 ) -> Result<()> {
+    let mut stuck = false;
     for args in attempts {
+        if stuck && !args.contains(&NEW_INSTANCE) {
+            continue;
+        }
         match run(args) {
             Ok(()) => return Ok(()),
-            Err(cause) => eprintln!("open {} failed: {cause}", args.join(" ")),
+            Err(cause) => {
+                stuck |= cause.contains(APPLE_EVENT_TIMED_OUT);
+                eprintln!("open {} failed: {cause}", args.join(" "));
+            }
         }
     }
     Err(Error::Msg(SETTINGS_UNOPENED.to_owned()))
@@ -184,11 +195,28 @@ mod tests {
             }
         });
         assert!(answer.is_ok());
-        assert_eq!(calls.len(), 3);
         assert_eq!(
-            calls[2],
-            format!("-n -b {SYSTEM_SETTINGS} {FULL_DISK_ACCESS_PANE}")
+            calls,
+            [
+                FULL_DISK_ACCESS_PANE.to_owned(),
+                format!("-n -b {SYSTEM_SETTINGS} {FULL_DISK_ACCESS_PANE}")
+            ]
         );
+    }
+
+    #[test]
+    fn given_a_pane_the_settings_app_refuses_when_opened_then_the_legacy_pane_is_tried_next() {
+        let mut calls = Vec::new();
+        let answer = open_first(&SETTINGS_ATTEMPTS, |args| {
+            calls.push(args.join(" "));
+            if args == [LEGACY_FULL_DISK_ACCESS_PANE] {
+                Ok(())
+            } else {
+                Err("exit status: 1".to_owned())
+            }
+        });
+        assert!(answer.is_ok());
+        assert_eq!(calls, [FULL_DISK_ACCESS_PANE, LEGACY_FULL_DISK_ACCESS_PANE]);
     }
 
     #[test]

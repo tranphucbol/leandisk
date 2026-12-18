@@ -132,9 +132,17 @@ pub struct DeleteReport {
     pub freed: u64,
 }
 
+/// Runs `f` on the blocking pool. A sync command runs on the main thread and freezes the window
+/// until it returns, and these wait on the file system or on another process.
+async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| Error::Msg(e.to_string()))?
+}
+
 #[tauri::command]
-pub fn list_volumes() -> Result<Vec<Volume>> {
-    volumes::list_volumes()
+pub async fn list_volumes() -> Result<Vec<Volume>> {
+    off_main(volumes::list_volumes).await
 }
 
 #[tauri::command]
@@ -288,25 +296,23 @@ fn open(args: &[&str]) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn reveal(path: String) -> Result<()> {
-    open(&["-R", &path])
+pub async fn reveal(path: String) -> Result<()> {
+    off_main(move || open(&["-R", &path])).await
 }
 
 #[tauri::command]
-pub fn open_path(path: String) -> Result<()> {
-    open(&[&path])
+pub async fn open_path(path: String) -> Result<()> {
+    off_main(move || open(&[&path])).await
 }
 
 #[tauri::command]
 pub async fn open_full_disk_access_settings() -> Result<()> {
-    tauri::async_runtime::spawn_blocking(access::open_settings)
-        .await
-        .map_err(|e| Error::Msg(e.to_string()))?
+    off_main(access::open_settings).await
 }
 
 #[tauri::command]
-pub fn full_disk_access() -> FullDiskAccess {
-    access::full_disk_access()
+pub async fn full_disk_access() -> Result<FullDiskAccess> {
+    off_main(|| Ok(access::full_disk_access())).await
 }
 
 #[tauri::command]
@@ -316,9 +322,7 @@ pub async fn delete_items(
     permanent: bool,
 ) -> Result<DeleteReport> {
     let tree = state.tree.clone();
-    tauri::async_runtime::spawn_blocking(move || delete_from(&tree, &ids, permanent))
-        .await
-        .map_err(|e| Error::Msg(e.to_string()))?
+    off_main(move || delete_from(&tree, &ids, permanent)).await
 }
 
 /// Deletes the basket and drops what went from the tree, unless a newer scan replaced it meanwhile.

@@ -166,9 +166,11 @@ Errors:
 
 Concurrency and resources:
 
-- A sync `#[tauri::command]` runs on the main thread, so only quick calls stay sync (`reveal` waits
-  for `open`). A scan runs on its own thread and rayon pool, a delete on `spawn_blocking`. Results
-  from an old scan are dropped by comparing generations (`AppState.generation`), not by timing.
+- A sync `#[tauri::command]` runs on the main thread and freezes the window until it returns, so
+  only calls that touch neither the disk nor another process stay sync. The rest go through
+  `off_main` in `src-tauri/src/commands.rs` (volumes, the Full Disk Access check, `open`, delete); a
+  scan runs on its own thread and rayon pool. Results from an old scan are dropped by comparing
+  generations (`AppState.generation`), not by timing.
 - Locks are held for the shortest scope and never across file system calls.
 
 Config and secrets:
