@@ -13,7 +13,7 @@ export function Sidebar(props: {
   basketVolume: string | null;
   basketSize: number;
   placeSize: (path: string) => number | undefined;
-  onScan: (path: string) => void;
+  onPick: (path: string) => void;
   onOpen: (path: string) => void;
   onScanFolder: () => void;
   unreadable: number;
@@ -39,7 +39,7 @@ export function Sidebar(props: {
               className="nav-row vol"
               aria-current={current === v.mountPoint}
               onClick={() =>
-                placeSize(v.mountPoint) !== undefined ? props.onOpen(v.mountPoint) : props.onScan(v.mountPoint)
+                placeSize(v.mountPoint) !== undefined ? props.onOpen(v.mountPoint) : props.onPick(v.mountPoint)
               }
               title={v.mountPoint}
             >
@@ -65,7 +65,7 @@ export function Sidebar(props: {
               className="nav-row"
               aria-current={current === p.path}
               title={p.path}
-              onClick={() => (size !== undefined ? props.onOpen(p.path) : props.onScan(p.path))}
+              onClick={() => (size !== undefined ? props.onOpen(p.path) : props.onPick(p.path))}
             >
               <Icon name={placeIcon(p.name)} />
               <span className="lbl">{p.name}</span>

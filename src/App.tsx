@@ -49,7 +49,7 @@ import {
   type UpdateAnswerStatus,
 } from "./floating";
 import { formatCount, plural, sizeText } from "./format";
-import { Scanning, Start } from "./screens";
+import { Ready, Scanning, Start } from "./screens";
 import type { Ctx, ViewName } from "./store";
 import { useTheme } from "./theme";
 import { baseName, coveredBy, isProtected, link, toItem, type Item, type VNode } from "./tree";
@@ -148,6 +148,8 @@ export default function App() {
   const [done, setDone] = useState<ScanDone | null>(null);
   const [scannedAt, setScannedAt] = useState<Date | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** A disk or place picked in the sidebar; it scans only when the user says so. */
+  const [ready, setReady] = useState<string | null>(null);
 
   const [rootId, setRootId] = useState(ROOT);
   const [back, setBack] = useState<number[]>([]);
@@ -190,6 +192,15 @@ export default function App() {
     },
     [fail],
   );
+
+  /** A stuck System Settings makes the first try wait two seconds before a fresh one starts. */
+  const [openingFda, setOpeningFda] = useState(false);
+  const openFda = useCallback(() => {
+    setOpeningFda(true);
+    openFullDiskAccessSettings()
+      .catch(fail)
+      .finally(() => setOpeningFda(false));
+  }, [fail]);
 
   const home = places.find((p) => p.name === "Home")?.path ?? "";
   const key = `${rootId}:${version}`;
@@ -303,16 +314,27 @@ export default function App() {
     });
   }, [updateFailed]);
 
-  const beginScan = useCallback(
+  const wholeVolume = useCallback(
     (path: string) => {
       const vol = volumeOf(path, volumes);
-      const whole = vol && vol.mountPoint === path;
+      return vol && vol.mountPoint === path ? vol : null;
+    },
+    [volumes],
+  );
+  const nameOf = useCallback(
+    (path: string) => wholeVolume(path)?.name ?? places.find((p) => p.path === path)?.name ?? baseName(path),
+    [wholeVolume, places],
+  );
+
+  const beginScan = useCallback(
+    (path: string) => {
       setScan({
         path,
-        name: whole ? vol.name : baseName(path),
+        name: nameOf(path),
         started: Date.now(),
-        used: whole ? vol.used : null,
+        used: wholeVolume(path)?.used ?? null,
       });
+      setReady(null);
       setPhase("scanning");
       setProgress(null);
       setUnreadable([]);
@@ -335,7 +357,7 @@ export default function App() {
         minGeneration.current = Math.max(minGeneration.current, g);
       }, fail);
     },
-    [volumes, fail],
+    [nameOf, wholeVolume, fail],
   );
 
   const scanFolder = useCallback(() => {
@@ -511,10 +533,15 @@ export default function App() {
   const openPathAt = useCallback(
     (path: string) => {
       const node = findPath(overview?.tree ?? null, path);
+      setReady(node ? null : path);
       if (node) zoom(node.id);
-      else beginScan(path);
     },
-    [overview, zoom, beginScan],
+    [overview, zoom],
+  );
+
+  const pick = useCallback(
+    (path: string) => setReady(phase === "scanning" && scan?.path === path ? null : path),
+    [phase, scan],
   );
 
   const ctx: Ctx = {
@@ -603,6 +630,7 @@ export default function App() {
       else if (menu) setMenu(null);
       else if (fdaOpen) setFdaOpen(false);
       else if (drawer) setDrawer(null);
+      else if (ready) setReady(null);
       else if (query) typeQuery("");
       else setSel(null);
       return;
@@ -616,6 +644,13 @@ export default function App() {
     if (cmd && k === "Enter" && drawer === "review") return (stop(), remove("trash", basketItems));
     if (cmd && e.altKey && k === "Backspace" && drawer === "review" && basketItems.length)
       return (stop(), setConfirming(true));
+    if (ready) {
+      // A focused Scan or Cancel answers Enter itself; stopping the default here keeps Enter from
+      // clicking the sidebar row that kept focus after the pick.
+      const onSheet = e.target instanceof Element && e.target.closest(".sheet");
+      if (k === "Enter" && !cmd && !typing && !drawer && !onSheet) return (stop(), beginScan(ready));
+      return;
+    }
     if (phase !== "results") return;
     if (cmd && ["1", "2", "3", "4"].includes(k)) {
       stop();
@@ -676,7 +711,26 @@ export default function App() {
   });
 
   let sheet: ReactNode = null;
-  if (phase === "start") {
+  if (ready) {
+    const name = nameOf(ready);
+    const note =
+      phase === "scanning" && scan
+        ? `Scanning ${name} stops the scan of ${scan.name}.`
+        : phase === "results" && scan
+          ? `Scanning ${name} replaces the results for ${scan.name}${basket.size > 0 ? ` and empties the basket of ${plural(basket.size, "item")}` : ""}.`
+          : null;
+    sheet = (
+      <Ready
+        name={name}
+        path={ready}
+        volume={wholeVolume(ready)}
+        note={note}
+        home={home}
+        onScan={() => beginScan(ready)}
+        onCancel={() => setReady(null)}
+      />
+    );
+  } else if (phase === "start") {
     sheet = (
       <Start
         volumes={volumes}
@@ -686,7 +740,8 @@ export default function App() {
         home={home}
         onScan={beginScan}
         onScanFolder={scanFolder}
-        onOpenFda={() => run(openFullDiskAccessSettings())}
+        openingFda={openingFda}
+        onOpenFda={openFda}
       />
     );
   } else if (phase === "scanning" && scan) {
@@ -850,12 +905,12 @@ export default function App() {
       <Sidebar
         volumes={volumes}
         places={places}
-        current={phase === "results" ? (info?.path ?? null) : null}
+        current={ready ?? (phase === "results" ? (info?.path ?? null) : null)}
         scanning={phase === "scanning" ? (scan?.path ?? null) : null}
         basketVolume={scanVolume?.mountPoint ?? null}
         basketSize={basketSize}
         placeSize={(path) => (overview ? findPath(overview.tree, path)?.size : undefined)}
-        onScan={beginScan}
+        onPick={pick}
         onOpen={openPathAt}
         onScanFolder={scanFolder}
         unreadable={phase === "results" ? unreadableCount : 0}
@@ -872,7 +927,7 @@ export default function App() {
         query={query}
         onQuery={typeQuery}
         searchRef={searchRef}
-        searchable={phase === "results"}
+        searchable={phase === "results" && !ready}
         canRescan={!!scan && phase !== "scanning"}
         onRescan={() => scan && beginScan(scan.path)}
         basketCount={basket.size}
@@ -988,7 +1043,7 @@ export default function App() {
           onClose={() => setFdaOpen(false)}
           onOpen={() => {
             setFdaOpen(false);
-            run(openFullDiskAccessSettings());
+            openFda();
           }}
         />
       ) : null}

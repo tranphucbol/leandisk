@@ -21,6 +21,7 @@ export function Start(props: {
   home: string;
   onScan: (path: string) => void;
   onScanFolder: () => void;
+  openingFda: boolean;
   onOpenFda: () => void;
 }) {
   return (
@@ -86,15 +87,66 @@ export function Start(props: {
           <kbd>⇧⌘O</kbd>
         </button>
       </div>
-      {props.fda !== "granted" ? (
+      {props.fda === "denied" ? (
         <div className="notice" style={{ marginTop: "var(--s6)" }}>
           <Icon name="info" size={14} />
           <p>Without Full Disk Access, macOS keeps Mail, Messages, Safari and some Library folders out of the scan.</p>
-          <button className="btn sm" onClick={props.onOpenFda}>
-            Open Full Disk Access settings
+          <button className="btn sm" disabled={props.openingFda} onClick={props.onOpenFda}>
+            {props.openingFda ? "Opening System Settings…" : "Open Full Disk Access settings"}
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** A disk or place picked in the sidebar, waiting for the user to start its scan. */
+export function Ready(props: {
+  name: string;
+  path: string;
+  volume: Volume | null;
+  note: string | null;
+  home: string;
+  onScan: () => void;
+  onCancel: () => void;
+}) {
+  const v = props.volume;
+  return (
+    <div className="start">
+      <Head
+        title={props.name}
+        sub={v ? `${v.fileSystem.toUpperCase()}, ${v.mountPoint}` : tilde(props.path, props.home)}
+      />
+      {v ? (
+        <div className="vols" style={{ marginTop: "var(--gap)" }}>
+          <div className="vcard">
+            <div className="free">
+              <Size bytes={v.available} />
+              <span className="u"> free</span>
+            </div>
+            <Capacity volume={v} />
+            <div className="of">
+              <span>{sizeText(v.used)} used</span>
+              <span>{sizeText(v.total)}</span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {props.note ? (
+        <div className="notice" style={{ marginTop: "var(--s6)" }}>
+          <Icon name="info" size={14} />
+          <p>{props.note}</p>
+        </div>
+      ) : null}
+      <div className="ready-go">
+        <button className="btn primary" onClick={props.onScan}>
+          Scan {props.name}
+          <kbd>↩</kbd>
+        </button>
+        <button className="btn" onClick={props.onCancel}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }

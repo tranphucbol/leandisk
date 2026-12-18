@@ -1074,6 +1074,11 @@ button.rowbtn:hover:not([disabled]) {
   align-items: center;
   margin-top: 18px;
 }
+.ready-go {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s6);
+}
 .pill {
   display: inline-flex;
   align-items: center;
