@@ -1,6 +1,6 @@
 # 012: Releases are ad-hoc signed, without an Apple Developer ID
 
-Status: Accepted
+Status: Accepted. Amended by 013
 
 ## Decision
 

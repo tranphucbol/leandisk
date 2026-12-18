@@ -413,8 +413,8 @@ export function ConfirmRestart(props: { version: string; busy: boolean; onCancel
         <h2 id="dlg-t">Restart to install leandisk {props.version}?</h2>
         <p>leandisk quits and opens again. The current scan and the basket are cleared.</p>
         <p>
-          If leandisk has Full Disk Access, macOS may forget it after the update. Then switch leandisk off and on in
-          Privacy &amp; Security, Full Disk Access.
+          If leandisk has Full Disk Access, macOS may forget it after the update. Then remove leandisk with − in Privacy
+          &amp; Security, Full Disk Access, and add it again with +.
         </p>
         <div className="bt">
           <button className="btn" ref={cancel} disabled={props.busy} onClick={props.onCancel}>

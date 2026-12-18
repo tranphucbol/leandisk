@@ -26,3 +26,4 @@ Code, plans and other docs cite a record as `(decision NNN)` next to the rule it
 | 010 | [leandisk updates itself through tauri-plugin-updater from GitHub releases](010-leandisk-updates-itself-through-tauri-plugin-updater.md)            |
 | 011 | [A v-tag on main is the release and its version; the update key never enters the repository](011-a-v-tag-on-main-is-the-release-and-the-version.md) |
 | 012 | [Releases are ad-hoc signed, without an Apple Developer ID](012-releases-are-ad-hoc-signed.md)                                                      |
+| 013 | [The release bundle is sealed with an ad-hoc signature](013-the-release-bundle-is-sealed-with-an-ad-hoc-signature.md)                               |

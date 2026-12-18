@@ -18,4 +18,6 @@ can read every folder.
 
 Later versions arrive inside the app: leandisk checks GitHub on launch and every two hours, and
 shows **Update** in the title bar when one is out. They need no Terminal line. After an update macOS
-may stop honouring Full Disk Access; switch leandisk off and on again in that same list.
+may stop honouring Full Disk Access even though its switch still shows on. Then select leandisk in
+that same list, remove it with **−**, add `/Applications/leandisk.app` again with **+** and reopen
+leandisk; switching it off and on is not enough.

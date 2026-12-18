@@ -125,8 +125,9 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
 - Read `docs/decisions/` before changing what it covers: platform reach (002), the Tauri and React
   split (003), the tree model (004), how a size is counted (005), how deletion works (006), how Full
   Disk Access is detected (007), the unsafe module (008), clones (009), self-update (010), releases
-  and the update key (011), ad-hoc signing (012). A new durable choice gets the next-numbered record
-  from `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
+  and the update key (011), ad-hoc signing (012), the sealed bundle (013). A new durable choice gets
+  the next-numbered record from `docs/decisions/TEMPLATE.md`, listed in the index, stating what it
+  costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
 - macOS facilities are called directly, with no `cfg` branches or fallbacks for other platforms

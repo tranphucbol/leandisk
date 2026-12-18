@@ -96,6 +96,7 @@ jobs:
           bun run tauri build --target universal-apple-darwin \
             --config "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
           lipo -info "$BUNDLE/macos/leandisk.app/Contents/MacOS/leandisk"
+          codesign --verify --deep --strict --verbose=2 "$BUNDLE/macos/leandisk.app"
 
       - name: Check the payload's signature against the key in tauri.conf.json
         working-directory: src-tauri
