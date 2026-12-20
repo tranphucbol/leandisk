@@ -311,7 +311,13 @@ function trapFocus(e: KeyboardEvent<HTMLElement>) {
   }
 }
 
-export function ConfirmDelete(props: { items: Item[]; total: number; onCancel: () => void; onDelete: () => void }) {
+export function ConfirmDelete(props: {
+  items: Item[];
+  total: number;
+  busy: boolean;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
   const cancel = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => cancel.current?.focus(), []);
   const n = props.items.length;
@@ -345,11 +351,11 @@ export function ConfirmDelete(props: { items: Item[]; total: number; onCancel: (
           ) : null}
         </ul>
         <div className="bt">
-          <button className="btn" ref={cancel} onClick={props.onCancel}>
+          <button className="btn" ref={cancel} disabled={props.busy} onClick={props.onCancel}>
             Cancel
           </button>
-          <button className="btn danger-fill" onClick={props.onDelete}>
-            Delete permanently
+          <button className="btn danger-fill" disabled={props.busy} onClick={props.onDelete}>
+            {props.busy ? "Deleting…" : "Delete permanently"}
           </button>
         </div>
       </div>

@@ -1,5 +1,7 @@
 //! What the window can call. Arguments and results cross the bridge as camelCase JSON.
 
+use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -25,6 +27,9 @@ const TOP_LEVEL_SHOWN: usize = 32;
 /// delete that would free them short of every clone.
 const SHARED_REFUSED: &str =
     "shared clone blocks are not a file; they free up once every clone sharing them is deleted";
+
+/// `u+rwx`: what listing a folder and unlinking its entries needs.
+const OWNER_ALL: u32 = 0o700;
 
 pub type SharedTree = Arc<RwLock<Option<Tree>>>;
 
@@ -372,7 +377,7 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
         } else if kind == Kind::Shared {
             Err(SHARED_REFUSED.to_owned())
         } else if permanent {
-            remove(&path).map_err(|e| e.to_string())
+            remove(&path)
         } else {
             trash.delete(&path).map_err(|e| e.to_string())
         };
@@ -398,12 +403,72 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
     Ok(report)
 }
 
-fn remove(path: &Path) -> std::io::Result<()> {
+fn remove(path: &Path) -> std::result::Result<(), String> {
+    match remove_once(path) {
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => remove_read_only(path),
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
+fn remove_once(path: &Path) -> std::io::Result<()> {
     if std::fs::symlink_metadata(path)?.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
         std::fs::remove_file(path)
     }
+}
+
+/// Unlinking needs write access to the folder holding the entry, and caches such as Go's module
+/// cache are read-only all the way down, where `rm -rf` fails too. Folders inside the item go with
+/// it; the parent stays, so its mode is put back.
+fn remove_read_only(path: &Path) -> std::result::Result<(), String> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    let restore = match parent {
+        Some(parent) => writable(parent)?.map(|mode| (parent, mode)),
+        None => None,
+    };
+    let outcome = unlock(path).and_then(|()| remove_once(path).map_err(|e| e.to_string()));
+    if let Some((parent, mode)) = restore {
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(mode))
+            .map_err(|e| format!("{e} restoring the mode of {}", parent.display()))?;
+    }
+    outcome
+}
+
+/// Gives the owner full access to a folder lacking it, returning its old mode.
+fn writable(dir: &Path) -> std::result::Result<Option<u32>, String> {
+    let mode = std::fs::symlink_metadata(dir)
+        .map_err(|e| format!("{e}: {}", dir.display()))?
+        .permissions()
+        .mode();
+    if mode & OWNER_ALL == OWNER_ALL {
+        return Ok(None);
+    }
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode | OWNER_ALL))
+        .map_err(|e| format!("{e}: {}", dir.display()))?;
+    Ok(Some(mode))
+}
+
+/// Makes every folder under `path` writable; symlinks are not followed.
+fn unlock(path: &Path) -> std::result::Result<(), String> {
+    if !std::fs::symlink_metadata(path)
+        .map_err(|e| format!("{e}: {}", path.display()))?
+        .is_dir()
+    {
+        return Ok(());
+    }
+    writable(path)?;
+    for entry in std::fs::read_dir(path).map_err(|e| format!("{e}: {}", path.display()))? {
+        let entry = entry.map_err(|e| format!("{e}: {}", path.display()))?;
+        if entry
+            .file_type()
+            .map_err(|e| format!("{e}: {}", entry.path().display()))?
+            .is_dir()
+        {
+            unlock(&entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -509,6 +574,36 @@ mod tests {
         assert_eq!(report.deleted, vec![set]);
         assert_eq!(report.freed, shown);
         assert!(!root.join("set").exists());
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn given_read_only_folders_like_a_go_module_cache_when_deleted_permanently_then_they_go_and_the_parent_keeps_its_mode()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let cache = root.join("mod");
+        std::fs::create_dir_all(cache.join("pkg@v1/inner")).unwrap();
+        std::fs::write(cache.join("pkg@v1/inner/a.go"), vec![1u8; 10_000]).unwrap();
+        std::fs::write(cache.join("keep.go"), b"x").unwrap();
+        for dir in ["pkg@v1/inner", "pkg@v1", ""] {
+            set_mode(&cache.join(dir), 0o555);
+        }
+        let tree = scanned(root);
+        let pkg = id_of(&tree, "pkg@v1");
+
+        let report = delete_from(&tree, &[pkg], true).unwrap();
+        let mode = std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777;
+        set_mode(&cache, 0o755);
+
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert_eq!(report.deleted, vec![pkg]);
+        assert!(!cache.join("pkg@v1").exists());
+        assert!(cache.join("keep.go").exists());
+        assert_eq!(mode, 0o555);
     }
 
     #[test]

@@ -684,7 +684,6 @@ export default function App() {
           );
           setBasket((prev) => new Map([...prev].filter(([id]) => !gone.has(id))));
           setPanel("done");
-          setConfirming(false);
           setSel(null);
           setHover(null);
           setVersion((v) => v + 1);
@@ -700,7 +699,10 @@ export default function App() {
               fail,
             );
         }, fail)
-        .finally(() => setBusy(false));
+        .finally(() => {
+          setBusy(false);
+          setConfirming(false);
+        });
     },
     [busy, scanVolume, scan, fail, refreshVolumes],
   );
@@ -823,7 +825,7 @@ export default function App() {
     if (k === "Escape") {
       if (answer) setAnswer(null);
       else if (restartAsk) setRestartAsk(restarting);
-      else if (confirming) setConfirming(false);
+      else if (confirming) setConfirming(busy);
       else if (settingsOpen) setSettingsOpen(false);
       else if (palette) setPalette(null);
       else if (sourceOpen) setSourceOpen(false);
@@ -1215,7 +1217,8 @@ export default function App() {
         <ConfirmDelete
           items={basketItems}
           total={basketSize}
-          onCancel={() => setConfirming(false)}
+          busy={busy}
+          onCancel={() => setConfirming(busy)}
           onDelete={() => remove("delete", basketItems)}
         />
       ) : null}
