@@ -36,6 +36,7 @@ export function SettingsSheet(props: {
   onTheme: (id: string) => void;
   menubar: MenubarDisplay;
   onMenubar: (d: MenubarDisplay) => void;
+  checking: boolean;
   onCheck: () => void;
   fda: FullDiskAccess;
   onFda: () => void;
@@ -145,8 +146,8 @@ export function SettingsSheet(props: {
             </div>
             <div className="set-r">
               <span className="u">leandisk {now?.version ?? ""}</span>
-              <button className="btn sm" onClick={props.onCheck}>
-                Check Now
+              <button className="btn sm" disabled={props.checking} onClick={props.onCheck}>
+                {props.checking ? "Checking…" : "Check Now"}
               </button>
             </div>
           </section>

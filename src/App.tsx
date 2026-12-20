@@ -1197,6 +1197,20 @@ export default function App() {
           }}
         />
       ) : null}
+      {settingsOpen ? (
+        <SettingsSheet
+          theme={theme}
+          onTheme={setTheme}
+          menubar={menubar ?? "freeSpace"}
+          onMenubar={chooseMenubar}
+          checking={update.phase === "checking"}
+          onCheck={() => run(checkForUpdates())}
+          fda={fda}
+          onFda={openFda}
+          onClose={() => setSettingsOpen(false)}
+          fail={fail}
+        />
+      ) : null}
       {confirming ? (
         <ConfirmDelete
           items={basketItems}
@@ -1220,19 +1234,6 @@ export default function App() {
           onDownload={startDownload}
           onRestart={askRestart}
           onReleasePage={(url) => run(openPath(url))}
-        />
-      ) : null}
-      {settingsOpen ? (
-        <SettingsSheet
-          theme={theme}
-          onTheme={setTheme}
-          menubar={menubar ?? "freeSpace"}
-          onMenubar={chooseMenubar}
-          onCheck={() => run(checkForUpdates())}
-          fda={fda}
-          onFda={openFda}
-          onClose={() => setSettingsOpen(false)}
-          fail={fail}
         />
       ) : null}
       {fdaOpen ? (
