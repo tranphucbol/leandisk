@@ -40,8 +40,10 @@ Low space closes the ring and adds a dot; macOS recolours template images, so co
 
 The **app icon** is "weight lifted": a large cream pebble with three smaller ones drifting off, on a
 coral-to-plum plate. It is the one place the brand leaves teal, on purpose, so leandisk is easy to
-find in a Dock of grey and blue utilities. Its plate fills Apple's 824 px grid inside the 1024
-master. To rebuild the app's icons, run `bunx tauri icon design/icon/leandisk.png -o <tmp>` and copy
+find in a Dock of grey and blue utilities. Its plate is exactly Apple's shape: an 824 px rounded
+square with 185 px corners, centred in the 1024 master, with nothing outside it. macOS 26 and later
+put any icon whose outline differs, even by a softer corner or a faint shadow, inside a grey tile.
+To rebuild the app's icons, run `bunx tauri icon design/icon/leandisk.png -o <tmp>` and copy
 `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` and `icon.icns` into `src-tauri/icons/`.
 
 ## Layout
