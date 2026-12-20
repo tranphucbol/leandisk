@@ -1,6 +1,6 @@
 ---
 name: local-testing
-description: Run and verify leandisk locally - the check gate (cargo fmt, clippy, test, eslint, prettier, tsc, vite), the dev and debug builds, the scan-vs-du comparison, a safe delete check on a throwaway folder, and the in-app update against a local manifest. Use when the user says "local testing", asks how to run or debug this app, asks to verify a change before committing, asks whether scan totals are right, or asks for a screenshot of the running app.
+description: Run and verify leandisk locally - the check gate (cargo fmt, clippy, test, eslint, prettier, tsc, vite), the dev and debug builds, the scan-vs-du comparison, a safe delete check on a throwaway folder, and the in-app update against a local manifest, and a subtitled evidence video (MP4 and GIF) of a UI change recorded from the running app. Use when the user says "local testing", asks how to run or debug this app, asks to verify a change before committing, asks whether scan totals are right, asks for a screenshot of the running app, or asks for a video, GIF or evidence of a change for review.
 ---
 
 # leandisk local testing
@@ -34,6 +34,7 @@ the same script on every push to `main` and every pull request.
 | A command or event shape in `src-tauri/src/commands.rs`                                  | Change `src/api.ts` in the same edit, gate, then run the app and exercise the command ([references/running.md](references/running.md))                            |
 | `src-tauri/src/volumes.rs`                                                               | Gate, then run the app and compare the volume list with `df -h` (system plumbing such as `/System/Volumes/*` must not appear)                                     |
 | `src/` only                                                                              | Gate, then `bun run tauri dev` and look at the screen you changed at 720x480 and at the 520x380 minimum                                                           |
+| A UI change a reviewer must see                                                          | Look first, then build the subtitled evidence video in [references/ui-evidence.md](references/ui-evidence.md), before and after when it fixes a flow              |
 | `src-tauri/src/menubar.rs` or `src-tauri/icons/menubar*.png`                             | Gate (`cargo test menubar::`), then run the app and check the menu bar item ([references/running.md](references/running.md#window-and-menu-bar-item))             |
 | `src-tauri/src/update.rs`, the updater config, `release.yml` or `scripts/latest-json.sh` | Gate (`cargo test update::`), then the local check in [references/update-check.md](references/update-check.md) with a throwaway key; `actionlint` on the workflow |
 | `.github/workflows/ci.yml` or `scripts/check.sh`                                         | `actionlint`, gate, then push and watch the run (`gh run watch`); CI runs the same `bun run check`                                                                |
@@ -62,6 +63,8 @@ clone_check`, shows clones counted once (decision 009).
   repository. Evidence a plan asks for goes to `docs/evidence/NNN/`, which git ignores.
 - Read-only checks (`du`, the `scan` example, the app's scan) may run on real folders.
 - A scan of `/` takes minutes and loads the disk; run it only when the change is about `/`.
+- Evidence shows only what the app produced: never draw a screen you did not capture, and never
+  show a chain of actions as a row of screenshots when a clip can show it.
 
 ## References
 
@@ -73,3 +76,5 @@ clone_check`, shows clones counted once (decision 009).
   throwaway folder.
 - [references/update-check.md](references/update-check.md) - the in-app update against a local
   `latest.json` and a throwaway key: found, no update, guards, offline.
+- [references/ui-evidence.md](references/ui-evidence.md) - record the app with
+  `scripts/record_window.mjs` and render a subtitled MP4 and GIF with `scripts/evidence_video.mjs`.

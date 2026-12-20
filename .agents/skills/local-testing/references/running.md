@@ -60,4 +60,5 @@ screencapture -x "$TMPDIR/leandisk.png"
 ```
 
 That captures the whole screen without a sound; add `-R x,y,w,h` to crop to the window. It needs
-Screen Recording permission for the terminal.
+Screen Recording permission for the terminal. A video of a flow for review is in
+[ui-evidence.md](ui-evidence.md).
