@@ -12,8 +12,8 @@ by `design/tools/themes.mjs`. The mockup in `design/mockup.html` is the referenc
 
 1. **A colour is a token, never a hex.** Every colour in `src/` is a `var(--…)` from the generated
    block. A hex in a component is a colour that no theme can change and no audit has checked.
-2. **A control is sized by the strip it sits in.** Bars hold 28px controls, rows hold 24px controls.
-   Never put a bar control in a row (see Control tiers).
+2. **A control is sized by the strip it sits in.** Every bar and row holds 24px controls; the list
+   row is 28px. Nothing taller goes in the title bar, the head or the footer (see Control tiers).
 3. **One accent fill per screen.** `--accent` marks where you are and what is in the basket. It is
    not a decoration and not a second primary button.
 4. **One filled red per flow.** `--negative` as a fill appears only on the button that deletes
@@ -27,17 +27,17 @@ by `design/tools/themes.mjs`. The mockup in `design/mockup.html` is the referenc
 The face is the system face (`--font`, San Francisco on macOS). No web fonts: the window is native
 and ships no font files.
 
-| Token          | Size | Use it for                                                                                | Not for                            |
-| -------------- | ---- | ----------------------------------------------------------------------------------------- | ---------------------------------- |
-| `--fs-title`   | 22px | The `h1`: the folder you are in, the screen's name; the four live counters while scanning | Anything repeated per row          |
-| `--fs-figure`  | 28px | The one number that answers the screen: free space, basket total, files found             | A second number on the same screen |
-| `--fs-section` | 15px | Panel and drawer headings                                                                 | Row names                          |
-| `--fs-body`    | 13px | Rows, buttons, menus, fields, tabs                                                        |                                    |
-| `--fs-small`   | 12px | Table headers, paths, meta under a name, tooltip detail                                   | Anything a user must act on alone  |
-| `--fs-tiny`    | 11px | Sidebar group labels, shortcut hints, pills                                               | Running text; nothing is smaller   |
+| Token          | Size | Use it for                                                                      | Not for                            |
+| -------------- | ---- | ------------------------------------------------------------------------------- | ---------------------------------- |
+| `--fs-title`   | 15px | The folder's figure in the head, a centred screen's name, the palette's field   | Anything repeated per row          |
+| `--fs-figure`  | 20px | The one number that answers a screen: bytes read while scanning, basket, freed  | A second number on the same screen |
+| `--fs-section` | 13px | Panel and dialog headings, set strong                                           | Row names                          |
+| `--fs-body`    | 13px | Rows, buttons, menus, fields                                                    |                                    |
+| `--fs-small`   | 11px | The status line, paths, meta beside a name, tooltip detail, the head's sub line | Anything a user must act on alone  |
+| `--fs-tiny`    | 11px | Shortcut hints, pills                                                           | Running text; nothing is smaller   |
 
-- Weights: `--weight-regular` for text, `--weight-medium` for buttons, tabs and names,
-  `--weight-strong` for the `h1` and figures. No bold inside sentences.
+- Weights: `--weight-regular` for text, `--weight-medium` for buttons and names,
+  `--weight-strong` for the source button, the head's figure and headings. No bold inside sentences.
 - `--lh-body` (18px) for every 13px line.
 - Numbers that align in a column use tabular figures (`.num`, `font-variant-numeric:
 tabular-nums`) and are end-aligned.
@@ -49,45 +49,43 @@ tabular-nums`) and are end-aligned.
 
 A 4px base: `--s1` 4, `--s2` 8, `--s3` 12, `--s4` 16, `--s5` 20, `--s6` 24, `--s8` 32.
 
-- `--pad` (24px) is the sheet's inner padding on every side. `--gap` (24px) is the gap between
-  columns and panels inside the sheet. Both are the same number on purpose: one edge everywhere.
+- `--pad` (12px) is the column's side inset: the head, the ribbon and the treemap sit 12px in from
+  the window's edges. `--gap` (12px) is the gap between components. One edge everywhere.
 - Inside a component, gaps are `--s1` to `--s3`. Between components, `--s4` and up.
 - A margin that is not one of these tokens is a bug, not a tweak.
 
 ## Shell
 
-| Token           | Value | What it is                                                                                                                              |
-| --------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--titlebar-h`  | 52px  | Overlay title bar. Traffic lights at x 20, y 19. The whole strip is the drag region (`data-tauri-drag-region`); controls in it opt out. |
-| `--sidebar-w`   | 228px | Disks, places, the FDA hint at the foot. Sits on `--frame`.                                                                             |
-| `--sheet-inset` | 8px   | Gap between the sheet and the window's right and bottom edges.                                                                          |
-| `--drawer-w`    | 400px | The basket drawer, over the sheet's right side.                                                                                         |
+| Token          | Value | What it is                                                                                                                                     |
+| -------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--titlebar-h` | 38px  | Overlay title bar: the source button, the crumbs, search, the update and warning glyphs. The whole strip is the drag region; controls opt out. |
+| `--lights-w`   | 78px  | Room the traffic lights take at the title bar's left (`trafficLightPosition` in `tauri.conf.json`).                                            |
+| `--head-h`     | 32px  | The folder's figure on the left, Largest files and the three views on the right                                                                |
+| `--ribbon-h`   | 6px   | The ribbon: the current folder's children at their share                                                                                       |
+| `--footer-h`   | 36px  | The status line on the left, the basket and the Settings gear on the right; always there, so filling the basket never moves the list           |
 
-The title bar is three columns: back and forward on the left, the search field (200 to 340px) in
-the middle, and a right-aligned group of the update chip, Rescan and Basket. The search is centred
-over the sheet while both sides fit; when the right group grows (a chip at the minimum width) the
-search narrows and moves left rather than slide under it, and Rescan and Basket never move.
-
-The window opens at 1280×800 and is never smaller than 960×600. At the minimum the sunburst's side
-column narrows to 300px and the charts shrink to the space left; the sidebar and title bar do not
-move.
+The window is one column on `--sheet`, top to bottom: title bar, head, ribbon, content, footer
+(decision 014). No sidebar, no frame around a sheet, no drawer. The window opens at 720×480 and is
+never smaller than 520×380. Under 600px wide the crumbs keep only their ends (`/ …`), the search
+narrows, and the source's free space, the Largest files toggle, search results' path column and the
+footer's "free after" give way; the ⌘K palette still reaches all of them.
 
 ## Control tiers
 
-| Tier      | Token          | Height | What lives in it                                                                          |
-| --------- | -------------- | ------ | ----------------------------------------------------------------------------------------- |
-| Bar       | `--control-h`  | 28px   | Buttons, the search field, icon buttons, nav rows, the basket button, the update chip     |
-| Row       | (24px)         | 24px   | Row buttons (add, more), small buttons (`.btn.sm`), segmented control buttons, menu items |
-| List row  | `--row-h`      | 32px   | Every table and list row: list view, largest files, search, sunburst's side list, basket  |
-| Tab strip |                | 32px   | The view tabs under the header                                                            |
-| Title bar | `--titlebar-h` | 52px   | Back and forward, search, the update chip, rescan, basket                                 |
+| Tier      | Token          | Height | What lives in it                                                                    |
+| --------- | -------------- | ------ | ----------------------------------------------------------------------------------- |
+| Control   | `--control-h`  | 24px   | Buttons, the search field, icon buttons, the source button, view switch, row basket |
+| Small     | (22px)         | 22px   | `.btn.sm` in the footer and the panels                                              |
+| List row  | `--row-h`      | 28px   | Every list row: list view, largest files, search, palette, the start screen places  |
+| Head      | `--head-h`     | 32px   | The folder's figure, Largest files, the view switch                                 |
+| Footer    | `--footer-h`   | 36px   | Status line, basket count and size, Review, Settings gear                           |
+| Title bar | `--titlebar-h` | 38px   | Source, crumbs, search, update and warning glyphs                                   |
 
-A 32px row holds 24px controls with 4px air above and below. A 28px control in a 32px row leaves
-2px and the row looks stuffed; that is why tiers are not mixed.
+A 28px row holds a 24px control with 2px air; anything taller would touch its neighbours.
 
 ## Radius
 
-`--radius-window` 12, `--radius-sheet` 12, `--radius-card` 8 (drawer items, empty states,
+`--radius-window` 12, `--radius-sheet` 12, `--radius-card` 8 (floating surfaces, Review cards,
 notices), `--radius-control` 6 (buttons, fields), `--radius-chip` 4 (pills, keyboard hints). A
 nested shape takes a smaller radius than the shape that holds it. No pill-shaped buttons.
 
@@ -95,16 +93,16 @@ nested shape takes a smaller radius than the shape that holds it. No pill-shaped
 
 Surfaces step by tone, never by a shadow.
 
-| Token       | Use it for                                                                   |
-| ----------- | ---------------------------------------------------------------------------- |
-| `--frame`   | The window frame: title bar and sidebar                                      |
-| `--sheet`   | The working surface, and every floating surface                              |
-| `--raised`  | Row hover, notices, the drawer's item cards                                  |
-| `--active`  | Pressed buttons, the current nav row                                         |
-| `--select`  | The selected row                                                             |
-| `--border`  | Under the tab strip and table headers; the one outline a button or field has |
-| `--rule`    | Between rows; lighter than `--border`                                        |
-| `--control` | Field and empty-state outlines, the hover ring on a list row                 |
+| Token       | Use it for                                                               |
+| ----------- | ------------------------------------------------------------------------ |
+| `--frame`   | Nothing in the window since decision 014; kept for themes and the mockup |
+| `--sheet`   | The working surface, and every floating surface                          |
+| `--raised`  | Row hover, notices, Review's projection card                             |
+| `--active`  | Pressed buttons                                                          |
+| `--select`  | The selected row                                                         |
+| `--border`  | The one outline a button or field has                                    |
+| `--rule`    | Between rows; lighter than `--border`                                    |
+| `--control` | Button outlines                                                          |
 
 Ink has three tiers. Every one clears 4.5:1 on `--sheet`, `--frame`, `--raised` and `--select` in
 every theme, so any of them can carry text on any surface.
@@ -117,14 +115,14 @@ every theme, so any of them can carry text on any surface.
 
 Action colours:
 
-| Token        | Use it for                                                                                                                        | Ink on it        |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `--accent`   | Current tab underline, basket count, a menu item under the pointer, the app mark, the scan's progress bar, the update chip's icon | `--accent-ink`   |
-| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                                                                    | `--primary-ink`  |
-| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog                                                       | `--negative-ink` |
-| `--positive` | Text for something that worked ("34.8 GB freed")                                                                                  |                  |
-| `--focus`    | The keyboard focus ring, 2px outline                                                                                              |                  |
-| `--basket`   | The basket's share on a capacity bar, the `+22.6 GB` figure beside a volume                                                       |                  |
+| Token        | Use it for                                                                                        | Ink on it        |
+| ------------ | ------------------------------------------------------------------------------------------------- | ---------------- |
+| `--accent`   | A menu item under the pointer, the scan's progress in the ribbon, a basket tick, the update glyph | `--accent-ink`   |
+| `--primary`  | The one primary button on a screen (Scan, Move to Trash, Done)                                    | `--primary-ink`  |
+| `--negative` | Text of a destructive button; fill only on Delete permanently in its dialog                       | `--negative-ink` |
+| `--positive` | Text for something that worked ("34.8 GB freed")                                                  |                  |
+| `--focus`    | The keyboard focus ring, 2px outline                                                              |                  |
+| `--basket`   | The basket's share on a capacity bar and in the ribbon, the basket glyph in the footer            |                  |
 
 Pills come in three pairs, each a background with its own ink: `--pill-neutral-*` (Read only,
 Reading), `--pill-warning-*` (unreadable folders), `--pill-negative-*` (a failed delete). A pill
@@ -138,19 +136,19 @@ for the part the basket would free, at the end of the volume's own part. Every b
 
 ## Controls and their states
 
-| Control            | Rest                                     | Hover                                      | Pressed or current                                          | Disabled                      |
-| ------------------ | ---------------------------------------- | ------------------------------------------ | ----------------------------------------------------------- | ----------------------------- |
-| `.btn`             | `--sheet`, `--border` outline, `--text`  | `--raised`                                 | `--active`                                                  | 45% opacity                   |
-| `.btn.ghost`       | no fill, `--muted` text                  | `--raised`, `--text`                       | `--active`                                                  | 45% opacity                   |
-| `.btn.primary`     | `--primary` fill, `--primary-ink`        | fill brightened 15%                        |                                                             | 45% opacity                   |
-| `.btn.danger`      | as `.btn`, `--negative` text             | `--raised`                                 | `--active`                                                  | 45% opacity                   |
-| `.btn.danger-fill` | `--negative` fill, `--negative-ink`      |                                            |                                                             |                               |
-| `.ibtn` (icon)     | `--muted` glyph, 28×28                   | `--text` 6% over the frame, glyph `--text` |                                                             | 40% opacity                   |
-| `.nav-row`         | `--text`                                 | `--text` 5% over `--frame`                 | `aria-current`: `--active`                                  |                               |
-| `.tab`             | `--muted`                                | `--text`                                   | `aria-selected`: `--text` and a 2px `--accent` underline    |                               |
-| `.seg`             | `--text` 6% track, `--muted` labels      |                                            | pressed: `--sheet` with a `--border` ring                   |                               |
-| `.rowbtn`          | `--muted`, 24×24, radius 5               | `--text` 8% over the row, glyph `--text`   | in basket: `--accent` glyph                                 | locked: lock glyph, no button |
-| `.chip` (update)   | no fill, `--text`, `--accent` icon, 28px | `--text` 6% over the frame                 | downloading: `.chip.progress`, `--muted` text, not a button |                               |
+| Control            | Rest                                    | Hover                                      | Pressed or current                        | Disabled                      |
+| ------------------ | --------------------------------------- | ------------------------------------------ | ----------------------------------------- | ----------------------------- |
+| `.btn`             | `--sheet`, `--border` outline, `--text` | `--raised`                                 | `--active`                                | 45% opacity                   |
+| `.btn.ghost`       | no fill, `--muted` text                 | `--raised`, `--text`                       | `--active`                                | 45% opacity                   |
+| `.btn.primary`     | `--primary` fill, `--primary-ink`       | fill brightened 15%                        |                                           | 45% opacity                   |
+| `.btn.danger`      | as `.btn`, `--negative` text            | `--raised`                                 | `--active`                                | 45% opacity                   |
+| `.btn.danger-fill` | `--negative` fill, `--negative-ink`     |                                            |                                           |                               |
+| `.ibtn` (icon)     | `--muted` glyph, 24×24                  | `--text` 6% over the sheet, glyph `--text` |                                           | 40% opacity                   |
+| `.source`          | `--text` strong, free space `--muted`   | `--text` 6% over the sheet                 | open: as hover                            |                               |
+| `.vsw` (views)     | `--faint` glyphs, 24×24                 | glyph `--text`                             | pressed: `--text` glyph on `--text` 7%    |                               |
+| `.tog`             | `--muted`, `--fs-small`                 | `--text` 6%, `--text`                      | pressed: `--select`                       | 40% opacity while searching   |
+| `.seg`             | `--text` 5% track, `--muted` labels     |                                            | pressed: `--sheet` with a `--border` ring |                               |
+| `.rb` (row basket) | hidden; `+` on row hover or selection   | `--text` 8% over the row, glyph `--text`   | in basket: `--accent` tick, always shown  | locked: lock glyph, no button |
 
 Hover tints (`--text` at 5 to 8% over whatever is underneath) are mixed in CSS, not tokens, so they
 follow every theme without a role of their own.
@@ -161,54 +159,49 @@ follow every theme without a role of their own.
   ellipsis means a dialog or a picker follows.
 - A field keeps its visible label; the search field's label is its magnifier and placeholder,
   nothing else.
-- The update chip is the window's one piece of news. It shows only while there is something to do
-  ("Update 0.2.0", "Restart to update 0.2.0") or to wait for ("Downloading 42%"), and is absent
-  otherwise: no "Up to date" chip, no badge on the app mark. Its icon is the accent; its text stays
-  `--text`, so it reads as a quiet bar button, not a second primary action. The icon is the same
-  download arrow in every phase: a restart arrow would repeat Rescan's icon right beside it.
+- An update is the window's one piece of news, a glyph in the title bar: a download arrow while one
+  is available, the percentage while it downloads, a restart arrow once it is ready. It is absent
+  otherwise: no "Up to date", no badge. Its glyph is the accent.
+- Unreadable folders and missing Full Disk Access are a `--pill-warning-ink` warning glyph in the
+  title bar that opens the Full Disk Access popover; never a banner.
 
 ## List rows
 
-Every table in the window is the same row: 32px (`--row-h`), `--rule` between rows, `--raised` on
-hover, `--select` when selected, `--fs-body` for the name and `--fs-small` `--muted` for meta.
+Every list in the window is the same row: 28px (`--row-h`), no rules between rows, `--raised` on
+hover, `--select` when selected, radius `--radius-control`, `--fs-body` for the name.
 
-Three lists are not tables and keep their own shape: the sunburst's side list (32px rows without
-rules, a 3px bar in the folder's hue under the name, a `--text` ring when selected so the hue bar
-stays readable), the Folders list on the start screen (44px, name over path) and the basket's items
-(name over parent path).
-
-- Name first, flexible width; numbers in fixed columns at the end, end-aligned, tabular.
+- Name first, flexible width; then a share bar (4px, in the folder's hue, scaled to the largest
+  sibling so the biggest child always reads as full), the size end-aligned and tabular, and the
+  row's basket control.
+- The basket control (`RowBasket`) takes no space at rest: `+` shows on hover, selection or keyboard
+  focus; once in the basket it stays as an `--accent` tick. `⌘⌫` and the context menu do the same.
 - A path that does not fit is cut from the left, so the file name stays: `TailPath` in `src/ui.tsx`
   measures the text and keeps its end after a leading ellipsis. (`direction: rtl` was tried; WebKit
-  draws its ellipsis over half a letter.) Tooltips, the detail card and error lists wrap or cut at
-  the right instead, because there the start of the path is what tells two items apart.
-- Size bars in a table sit in their own column, 6px high, scaled to the largest sibling (not to the parent),
-  so the biggest child always reads as full.
-- In a table, adding to the basket is a column of its own ("Add", "In basket", or the lock), shown
-  at rest: it is the reason these tables exist. In the sunburst's side list the row actions (add,
-  more) appear on hover, selection or keyboard focus and take no space at rest.
-- A protected item (part of macOS, the scan root) shows a lock in place of the add button and says
-  "Part of macOS" in its detail card. Nothing protected can reach the basket.
-- A `Shared by clones` node (decision 009) is no file: it shows the clones icon and "Shared" in
-  place of the add button, its menu has Open, Reveal, Copy path and the basket item disabled, and
-  its detail card and tooltip say that deleting one copy frees only its own part.
-- The table header is 28px, `--fs-small`, `--muted`, with `--border` under it.
+  draws its ellipsis over half a letter.) Tooltips and error lists wrap or cut at the right
+  instead, because there the start of the path is what tells two items apart.
+- A protected item (part of macOS, the scan root) shows a lock in place of the basket control.
+  Nothing protected can reach the basket.
+- A `Shared by clones` node (decision 009) is no file: it shows the clones icon in place of the
+  basket control, its menu has Open, Reveal, Copy path and the basket item disabled, and its tooltip
+  says that deleting one copy frees only its own part.
+- No table headers: the columns are name, bar, size, and the bar says what the size means.
+- The start screen's volume rows are 40px: icon, name, capacity bar, free space.
 
 ## Toolbars
 
-A toolbar is one row of 24px or 28px controls above the content it filters: the largest files
-filter (`.seg`), the search result count with "Add N to basket". It sits on `--sheet`, with no fill
-and no rule of its own; the tab strip above it already divides. One primary action at most, at the
-end.
+The head is the only toolbar: the folder's figure (or the largest files filter `.seg`, or the
+search result count with "Add N") on the left, Largest files and the view switch on the right. No
+fill and no rule of its own; one primary action at most, and it lives in the footer.
 
 ## Floating surfaces
 
-Tooltip, context menu, popover, drawer and dialog all sit on `--sheet` with `--float-shadow`. This
+Tooltip, context menu, source menu, palette, popover and dialog all sit on `--sheet` with
+`--float-shadow`. This
 is the only shadow in the system, because these are the only things that float.
 
 - Context menu items are 24px; the item under the pointer is `--accent` with `--accent-ink`, as in
   macOS. Groups are split with one `--rule`.
-- A dialog dims the window with `--scrim` and is 420px wide with `--radius-window`. Cancel sits
+- A dialog dims the window with `--scrim` and is at most 400px wide with `--radius-window`. Cancel sits
   left of the action and takes the initial focus, so Return never deletes. A dialog that only
   informs has one primary OK, focused.
 - A dialog's title is the outcome as a sentence ("leandisk is up to date", "This update couldn't be
@@ -219,8 +212,11 @@ is the only shadow in the system, because these are the only things that float.
 - Updates use two dialogs. The answer to a check (current, available, ready, can't update here,
   failed) and the restart confirmation, which says the scan and the basket are cleared and that
   macOS may drop Full Disk Access (ad-hoc signed builds, decision 012).
-- The basket drawer covers the sheet's right side, `--drawer-w` wide; the chart behind it stays
-  visible.
+- The ⌘K palette sits under the title bar, at most 440px wide, on no scrim: a field and up to eight
+  28px rows, each with its group in `--faint`, its name and its shortcut.
+- The source menu drops from the source button; the Full Disk Access popover drops from the
+  warning glyph at the title bar's right.
+- Review and Done do not float: they take the content's place and the footer stays (`.panel`).
 
 ## Charts
 
@@ -246,26 +242,52 @@ rule is in `design/DESIGN.md` under Colour logic. In short:
 8. `--seam` separates sunburst arcs (1px). Treemap cells are inset 1px on each side, so a 2px gap
    of the group header or the sheet shows between them.
 
-No legends: treemap groups and the sunburst's side list name the colours directly. No gridlines,
-no chart frames, no shadows on marks.
+No legends: treemap groups and the list name the colours directly. No gridlines, no chart frames,
+no shadows on marks. The ribbon is a chart too: segments narrower than 3px fold into the
+smaller-items segment at its end, and what is in the basket is drawn in `--basket`.
 
 ## Motion
 
-| Token         | Value  | Use it for                                                                     |
-| ------------- | ------ | ------------------------------------------------------------------------------ |
-| `--dur-fast`  | 120ms  | Hover, press, row highlight, chevron turn                                      |
-| `--dur-panel` | 200ms  | Drawer, popover, dialog coming in                                              |
-| `--dur-zoom`  | 320ms  | Sunburst and treemap zooming in and out                                        |
-| `--dur-sweep` | 1400ms | One pass of the scan bar when its end is unknown; stopped under reduced motion |
-| `--ease-out`  |        | All of them                                                                    |
+Motion is only for where something went or came from (decision 014). Frequent actions do not move:
+selection, hover, keyboard travel through rows, adding to the basket.
 
-Nothing moves at rest. Transform and opacity only. Under `prefers-reduced-motion` every duration is
-0ms and things change in place.
+| Token           | Value  | Use it for                                                                       |
+| --------------- | ------ | -------------------------------------------------------------------------------- |
+| `--dur-fade`    | 100ms  | The basket count changing; a folder's crossfade under Reduce Motion              |
+| `--dur-fast`    | 120ms  | Hover colour, chevron turn, the basket tick; never selection                     |
+| `--dur-exit`    | 140ms  | Anything leaving                                                                 |
+| `--dur-panel`   | 180ms  | Palette, popover, dialog, source menu, Review and Done coming in                 |
+| `--dur-nav`     | 240ms  | The list sliding into or out of a folder; a navigation closer than this skips it |
+| `--dur-zoom`    | 280ms  | Ribbon, treemap and sunburst zooming; bars re-proportioning                      |
+| `--dur-sweep`   | 1400ms | One pass of the scan sweep when its end is unknown, linear                       |
+| `--shift`       | 12px   | How far the list slides, toward the side it came from                            |
+| `--rise`        | 4px    | How far a palette, popover or dialog drops in                                    |
+| `--ease-smooth` |        | Everything that arrives: SwiftUI `.smooth` as `linear()`, cubic fallback         |
+| `--ease-exit`   |        | Everything that leaves                                                           |
+
+- Transform and opacity only, on the compositor. No `will-change` in the stylesheet, no animated
+  `backdrop-filter`, nothing animating during a live resize (`.win.resizing`).
+- Every animation can be interrupted: a new one on the same element finishes the old one first
+  (`play` in `src/motion.ts`), and input is never blocked while something moves.
+- Hand-rolled: CSS transitions, the Web Animations API and `requestAnimationFrame` by timestamp
+  (`src/motion.ts`). No animation library, no View Transitions.
+- Under `prefers-reduced-motion` nothing travels: `--shift` and `--rise` are 0, a folder change is
+  a `--dur-fade` crossfade and a zoom a `--dur-fast` crossfade, and the scan sweep stands still.
+
+## The menu bar item
+
+The status item is a template image, so macOS paints it in the menu bar's own ink in every
+appearance; a colour in it would never show. `src-tauri/icons/menubar.png` (18×18) and
+`menubar@2x.png` (36×36) are a ring with a gap at the top right, drawn by `design/tools/menubar.mjs`;
+`menubar-low*.png` close the ring and add a centre dot for low space, so the warning is a shape.
+Its title is the startup volume's free space in three to five characters ("78G", "1.2T", "512M"),
+or nothing when the user picks Icon Only. Its menu is native: no popover, no webview.
 
 ## Saying something went wrong
 
-- A scan error is counted, not shown one by one: "37 folders couldn't be read" at the sidebar's
-  foot, with the way out (grant Full Disk Access) one click away. It never interrupts the scan.
+- A scan error is counted, not shown one by one: "37 items couldn't be read" under the scan's
+  figure and as the warning glyph afterwards, with the way out (grant Full Disk Access) one click
+  away. It never interrupts the scan.
 - A failed delete keeps the item in the basket, says why in one sentence from the error ("Operation
   not permitted. Quit Spotify, then try again.") and offers Try again and Reveal.
 - An empty state says what is empty and what to do next, in one or two sentences, with the button

@@ -1,8 +1,9 @@
 # leandisk design
 
 `mockup.html` is the whole window as one interactive page: open it in a browser, pick a state and a
-theme in the bar above the window. `screens/<theme>/` holds every state at 1280 x 800, taken in
-headless Chrome. Tokens are in `tokens.css`, colours are themes in `themes/`, and the rules for
+theme in the bar above the window. `screens/<theme>/` holds every state, taken in headless Chrome.
+Both still draw the window before decision 014 (1280 x 800 with a sidebar); this file and
+`../docs/design-system.md` describe the current one until the mockup is redrawn at 720 x 480. Tokens are in `tokens.css`, colours are themes in `themes/`, and the rules for
 using them are in `../docs/design-system.md`.
 
 ```text
@@ -12,98 +13,104 @@ themes/           theme.schema.json, one JSON file per theme, index.json (genera
 tools/themes.mjs  validates and audits every theme, writes the colour block of tokens.css
 tools/build.mjs   inlines tokens.css and the theme list into mockup.html
 tools/shoot.mjs   screenshots into screens/ (`node tools/shoot.mjs [state ...]`)
+tools/menubar.mjs draws the menu bar template glyphs into ../src-tauri/icons/menubar*.png
+icon/             leandisk.png, the 1024 px app icon master; round3-4.png, the ChatGPT image it came from
 ```
 
 Run the tools from `design/`.
 
 ## Direction
 
-A Mac window that reads like Finder's quieter sibling: a tinted frame (sidebar and title bar in one
-L) around a white sheet that holds the chart, the way Mail or Notes set their content apart. System
-font, macOS sizes (13px body), no colour in the chrome except one teal accent.
+One quiet column, small enough to sit beside other work (decision 014). Title bar, head, ribbon,
+content and footer all sit on one surface; no sidebar, no tinted frame, no cards. System font,
+macOS sizes (13px body, 11px meta), no colour in the chrome except one teal accent. The window
+before this one, Finder's quieter sibling with a sidebar and a sheet, read as a generic admin
+panel; it is kept in `screens/` until the mockup is redrawn.
 
-The signature is the **basket on the capacity bar**. Wherever a disk's capacity is drawn (sidebar
-row, volume card, basket drawer) the items in the basket show as a teal segment cut out of the used
-part, with `+22.6 GB` beside the free figure. Every add answers the question the user came with:
-how much room will I get back.
+The signature is the **ribbon**: a 6px strip under the head with the current folder's children at
+their share, in their branch hues, and what is in the basket in the basket colour. Entering a
+folder zooms the strip from the segment you came from; leaving shrinks it back. It answers "what
+fills this" before any row is read.
 
 The charts carry the colour. Six branch hues name the big folders and keep their hue in every
-view, so "the blue one" means the same folder in the sunburst, the treemap and the list.
+view, so "the blue one" means the same folder in the ribbon, the list, the treemap and the sunburst.
+
+leandisk also lives in the **menu bar**: a template ring and the startup disk's free space ("78G").
+Low space closes the ring and adds a dot; macOS recolours template images, so colour cannot warn.
+
+The **app icon** is "weight lifted": a large cream pebble with three smaller ones drifting off, on a
+coral-to-plum plate. It is the one place the brand leaves teal, on purpose, so leandisk is easy to
+find in a Dock of grey and blue utilities. Its plate fills Apple's 824 px grid inside the 1024
+master. To rebuild the app's icons, run `bunx tauri icon design/icon/leandisk.png -o <tmp>` and copy
+`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` and `icon.icns` into `src-tauri/icons/`.
 
 ## Layout
 
 ```text
-+-- 228 sidebar ---+------------------------ sheet --------------------------------+
-| traffic lights   | back fwd   [ search names or extensions ⌘F ]  (update) ⟳ Basket |  52 title bar, drag region
-| Disks            | +-----------------------------------------------------------+ |
-|  Macintosh HD    | | Macintosh HD > Users > minh                breadcrumbs    | |
-|  ▬▬▬▬▬▬▬▬▬▬▬▬▬   | | minh 300.4 GB                         [Reveal] [Add]       | |
-|  48.2 free +22.6 | | 1,383,957 files                                           | |
-|  Lexar SSD ...   | | Sunburst  Treemap  List  Largest files     Scanned at 14:32 | |
-| Places           | |                                                           | |
-|  Home ... Apps   | |   view                                                    | |
-|  Scan a folder…  | |                                                           | |
-| ⚠ 37 folders…    | +-----------------------------------------------------------+ |
-+------------------+---------------------------------------------------------------+
++-------------------------------------------------------------------+
+| ● ● ●  Macintosh HD 78 GB free ▾  / Users / minh     [ Search ]  ⚠ |  38 title bar, drag region
+| 300.4 GB  1,383,957 files            Largest files   ☰  ▦  ◎        |  32 head
+| ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ |   6 ribbon
+| ▸ Library          ████████████████        120.2 GB             +   |
+| ▸ Movies           ████████                 60.4 GB                 |  28 rows
+|   …                                                                 |
+|-------------------------------------------------------------------|
+| Scanned at 14:32                   🧺 3 · 22.6 GB  100 GB free after [Review] |  36 footer
++-------------------------------------------------------------------+
 ```
 
-- Window 1280 x 800, minimum 960 x 600. The title bar is an overlay: traffic lights sit on the
-  frame at x 20, and the whole 52px strip is a drag region except its controls.
-- The sidebar is fixed at 228px: disks with capacity bars, quick places with their scanned size,
-  Scan a folder…, and at the foot the Full Disk Access hint, shown only when folders could not be
-  read.
-- The sheet is inset 8px from the window's right and bottom edges with a 12px radius. Search is
-  centred over the sheet, not the window, in the middle of three title-bar columns; the update chip
-  sits left of Rescan in the right column, so it can appear without moving Rescan or Basket. The basket drawer (400px) slides over the sheet's right
-  side; the sidebar stays visible so the capacity bar keeps answering.
-- At the 960px minimum (not drawn) the sunburst's side column narrows to 300px, the chart shrinks
-  to the height left, and the treemap fills what is left; the sidebar and title bar do not move.
+- Window 720 x 480, minimum 520 x 380. The title bar is an overlay: traffic lights at x 14, the
+  whole 38px strip a drag region except its controls.
+- The source button names the disk or folder scanned and its free space; it opens the disks, the
+  quick places, Choose folder… and Rescan. The crumbs start below it.
+- The gear at the footer's far right opens Settings (⌘,) in every phase.
+- The footer is always there, so the basket filling never moves the list. Review and Done take the
+  content's place; Esc goes back.
+- Under 600px the crumbs keep their ends, the search narrows, and the free space, Largest files and
+  "free after" give way to the ⌘K palette.
 
 ## States
 
 | State | What it shows |
 | --- | --- |
-| Start | Volume cards with used and free, quick places, Scan a folder…, the Full Disk Access notice |
-| Scanning | Bytes against the disk's used space, files, folders, errors, the current path, top-level folders found so far, Stop |
-| Sunburst, Treemap, List | The three views of one folder |
-| Largest files | Every file under the view root, biggest first, grouped by kind |
-| Search | Matches for a name or extension, with Add all to basket |
-| Basket | Drawer: total, capacity projection, each item with its path, remove |
+| Start | One row per volume (icon, name, capacity bar, free), then quick places, up to four folders scanned lately and Choose folder…; each row shows its last scan ("48.2 GB · 2 days ago", kept in the window's storage); the space left is a dashed drop target for a folder from Finder, and a drop on any other screen but Scanning scans it too |
+| Ready | A disk or place picked from the source menu while results are on screen: its free space, Scan |
+| Scanning | The ribbon fills toward the disk's used space (sweeps for a folder); bytes read, files, elapsed, the current path, Stop |
+| List, Treemap, Sunburst | The three views of one folder; List by default |
+| Largest files | A filter (⌘4): every file under the view root, biggest first, by kind |
+| Search | Matches for a name or extension, with Add N |
+| Review | In place of the content: total, capacity projection, each item with its path, Move to Trash |
 | Confirm | Delete permanently dialog listing what will go |
-| After Trash, after delete | Drawer: what was freed, what failed and why, the next step |
-| Full Disk Access | Popover from the sidebar hint with the steps and the folders that were skipped |
-| Update chip | Title bar: "Update 0.2.0" (downloads), "Downloading 42%", "Restart to update 0.2.0"; absent in every other phase |
+| After Trash, after delete | In place of the content: what was freed, what failed and why, the next step |
+| Full Disk Access | Popover from the warning glyph with the steps and the folders that were skipped; while access is off, a warning row on Start and the Privacy row in Settings open System Settings |
+| Update | A glyph in the title bar: download, a percentage, restart; absent in every other phase |
 | Restart confirm | Restarting clears the scan and the basket; macOS may forget Full Disk Access (ad-hoc builds) |
-| Update answers | The result of Check for Updates…: up to date, available (Download, Release notes), can't update here (disk image, temporary copy, read-only folder, development build), failed with the backend's detail |
+| Update answers | The result of Check for Updates…: up to date, available, can't update here, failed |
+| Palette | ⌘K: every command, filtered as you type |
 
 ## The views
 
-**Sunburst.** Four rings around a 92px centre, 42px each. The centre names the folder and its size
-and reads "Up to <parent>"; clicking it goes up. Clicking an arc zooms into it (folders only; a
-file selects). Beside the chart, "Inside <folder>" lists the children biggest first with a size bar,
-and the selection card under it gives size, files, share and the actions. Hovering an arc highlights
-its row and the other way round.
+**List.** Name with disclosure, a 4px share bar in the folder's hue, the size, and a basket
+control that shows on hover or selection. Bars are scaled to the largest child of the view root, so
+the first row is full width and the rest compare to it. Rows expand in place; → and ← open and
+close; Return or double-click enters a folder.
 
-**Treemap.** Squarified, nested two levels below the view root when a cell is larger than 90 x 60.
-Each folder has a header strip with its name and size in its branch hue, so no legend is needed.
-Cells too small to label stay unlabelled; their names come on hover. Clicking a header or a cell
-zooms into that folder.
+**Treemap.** Squarified, nested two levels below the view root when a cell is larger than 90 x 60,
+filling the content box. Each folder has a header strip with its name and size in its branch hue.
+Clicking a header or a cell zooms into that folder; the layout scales from the cell you clicked.
 
-**List.** A tree table: name with disclosure, size, a bar, files, kind. Bars are scaled to the
-largest child of the view root, so the first row is full width and the rest compare to it, not to
-the total (which would make everything below the first two rows invisible). Rows expand in place;
-→ and ← open and close.
+**Sunburst.** Four rings around a 92px centre, filling the content box. The centre names the folder
+and its size and reads "Up to <parent>"; clicking it goes up. Clicking an arc zooms into it; the
+arcs tween from where they were.
 
-**Largest files.** A flat table of files under the view root with their parent path (truncated from
-the left so the end of the path stays), a kind filter (All files, Videos, Disk images, Archives)
-and Add per row. The kinds are extension groups in the window; they need nothing from the backend.
+**Largest files.** A flat list of files under the view root with their parent path (cut from the
+left so the end stays) and a kind filter (All files, Videos, Disk images, Archives) in the head.
 
-**Search.** Typing in the search field switches to a "Search results" tab. A leading `.` or `*.`
-matches an extension, case-insensitive (`.mov`, `*.MOV`); anything else matches a substring of the
-name. Results are a table like Largest files with Add all to basket.
+**Search.** Typing in the search field replaces the view with results. A leading `.` or `*.`
+matches an extension, case-insensitive; anything else matches a substring of the name.
 
 **Smaller items.** Each folder draws at most what fits; the rest is one hatched slice, "N smaller
-items", with its total size. The backend's `rest {size, count}` maps onto it one to one.
+items", with its total size. In the ribbon, segments under 3px join it.
 
 ## Colour logic for charts
 
@@ -129,41 +136,43 @@ ring.
 
 ## Deletion
 
-- Add with the row's + button, the context menu, ⌘⌫, or "Add folder to basket" in the header. There
+- Add with the row's + button, the context menu, ⌘⌫, or the palette. There
   is no drag: dragging into a basket is hard to do by keyboard and easy to do by accident.
 - macOS parts (`/System`, `/usr`, `/private/var/vm`, `/private/var/db`, the volume root and the
   folders above the user's own) show a lock and "Part of macOS" instead of Add.
 - A folder in the basket covers everything inside it; adding a child of a basket folder is shown as
   already in.
-- Move to Trash is the primary action. The drawer says plainly that the Trash keeps the space until
+- Move to Trash is the primary action. Review says plainly that the Trash keeps the space until
   it is emptied, and the capacity projection says "free after you empty the Trash".
 - Delete permanently… opens a dialog that lists what will go and its total. Its button is the only
   filled red control in the app.
-- After either, the drawer lists what went, what did not and why ("Operation not permitted. Quit
+- After either, the content area lists what went, what did not and why ("Operation not permitted. Quit
   Spotify, then try again.") with Try again and Reveal. Failed items stay in the basket. The tree
   drops what went, and after a permanent delete the free space rises by what was freed.
 
 ## Item actions and hover
 
 Every item: Open (⌘O), Reveal in Finder (⇧⌘R), Add to basket (⌘⌫), Copy path (⌥⌘C), from the
-context menu, the row's ⋯ button and the selection card. Hover shows name, size, file count and the
+context menu and the keyboard; the footer names the selection. Hover shows name, size, file count and the
 full path (with `~` for the home folder).
 
 ## Keyboard
 
 | Keys | Does | In the mockup |
 | --- | --- | --- |
-| ⌘1 ⌘2 ⌘3 ⌘4 | Sunburst, Treemap, List, Largest files | yes |
+| ⌘1 ⌘2 ⌘3 | List, Treemap, Sunburst | no |
+| ⌘4 | Largest files on or off | no |
+| ⌘K | Command palette | no |
 | ⌘F | Search | yes |
-| Esc | Close the top layer: dialog, menu, popover, drawer, then clear search | yes |
+| Esc | Close the top layer: dialog, menu, palette, popover, Review, then clear search | yes |
 | ↑ ↓ | Move the selection among siblings | yes |
 | → ← | Expand, collapse (List) | yes |
 | Return | Zoom into the selected folder | yes |
 | ⌘↑ or ⌫ | Up one folder | yes |
 | ⌘⌫ | Add to or remove from the basket (Finder's Move to Trash gesture, made safe) | yes |
-| ⇧⌘B | Show or hide the basket | yes |
+| ⇧⌘B | Review the basket, or go back | yes |
 | ⌘[ ⌘] | Back, forward | no |
-| ⌘↩ | Move basket to Trash (in the drawer) | no |
+| ⌘↩ | Move basket to Trash (in Review) | no |
 | ⌥⌘⌫ | Delete permanently… (Finder's Delete Immediately) | no |
 | ⌘O ⇧⌘R ⌥⌘C | Open, Reveal in Finder, Copy path | menu only |
 | ⇧⌘O | Scan a folder… | no |
@@ -172,23 +181,21 @@ full path (with `~` for the home folder).
 
 ## Empty and error states
 
-- **Folders that could not be read**: the sidebar foot says how many and opens the Full Disk Access
-  popover (steps, the button to System Settings, the skipped paths). The start screen shows the same
-  notice once, under the places. It never blocks a scan.
+- **Folders that could not be read**: a warning glyph in the title bar opens the Full Disk Access
+  popover (steps, the button to System Settings, the skipped paths). It never blocks a scan.
 - **Scan errors** are counted on the scanning screen; the list is in the popover.
 - **Nothing matches a search**: "Nothing in minh is named “.heic”. Search matches names and
   extensions, not file contents." with Clear search.
-- **Read-only volume**: a "Read only" pill on its card; it can be scanned, but Add is disabled.
+- **Read-only volume**: a "Read only" pill on its row; it can be scanned, but Add is disabled.
 
 Not drawn in the mockup, specified here:
 
 - **Empty folder**: the sunburst centre shows the folder and "Empty"; the list says "This folder
   is empty."
-- **Empty basket**: the basket button reads "Basket empty" (drawn in Start and Scanning); the drawer
-  says "Add items with + or ⌘⌫."
+- **Empty basket**: the footer shows only the status line; Review says "Add items with + or ⌘⌫."
 - **Scan failed to start** (the folder vanished, no permission on the root): the start screen keeps
-  its cards and shows the error in the notice slot with the path and Try again.
-- **Space the scan cannot see**: the root's subline says how much of the used space sits outside the
+  its rows and shows the error in the notice slot with the path and Try again.
+- **Space the scan cannot see**: the footer's status line says how much of the used space sits outside the
   scan (APFS snapshots, purgeable space, other volumes), so 398.1 of 412.2 GB does not look like a
   bug.
 
@@ -200,16 +207,20 @@ Not drawn in the mockup, specified here:
 
 ## Rejected
 
-- **DaisyDisk's dark chart-only window.** A sidebar costs 228px but keeps the disks, the free space
-  and the basket projection in view; without it the signature element has nowhere to live.
+- **DaisyDisk's dark chart-only window.** A chart alone hides names and sizes behind hover; the
+  list stays the default and the charts stay one key away.
+- **A sidebar** (the window before decision 014). It cost 228px at any size and made the window
+  read as an admin panel; the start list, the source menu and the footer took over its jobs.
 - **Colour by file type** (video, images, code). It answers "what kind", but users delete by
   folder, and the same type spread over twenty folders tells them nothing about where to go.
 - **One hue for the whole chart**, as the house style prefers. With one hue, neighbouring arcs at
   the same depth are the same colour and the sunburst stops being readable; branch hues are
   categorical identity, not decoration.
 - **Drag to basket.** No keyboard path and too easy to drop the wrong thing.
-- **A basket view as a fourth tab.** The drawer keeps the chart visible while reviewing, which is
-  when you notice the folder you forgot.
+- **A basket view as a fourth tab.** Review replaces the content instead, and Esc goes straight
+  back to the folder you were in.
+- **A popover from the menu bar item.** A native menu answers how much is free and starts a scan
+  without a second webview window or positioning across monitors.
 - **Labels on sunburst arcs.** Curved text is unreadable below about 40 degrees; the list beside the
   chart names everything at one reading size.
 - **Monospace paths everywhere.** Only the live path while scanning is mono, because it changes

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Hues, Palette } from "./colour";
 import type { Item, VNode } from "./tree";
 
-export type ViewName = "sunburst" | "treemap" | "list" | "largest" | "search";
+/** The three ways to draw a folder; largest files and search are list filters on top of them. */
+export type ViewName = "list" | "map" | "rings";
 
 /** What every view needs from the window: the basket, the selection, the pointer and navigation. */
 export interface Ctx {

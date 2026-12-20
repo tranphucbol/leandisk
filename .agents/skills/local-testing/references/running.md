@@ -29,6 +29,20 @@ bun's version is pinned in `.bun-version`; Rust needs 1.85 or later (`rust-versi
 - The web inspector is enabled in debug builds: right-click in the window and choose Inspect
   Element. Console errors from `src/api.ts` calls show there.
 
+## Window and menu bar item
+
+The window opens at 720x480 and shrinks to 520x380; below 600px wide the crumbs collapse to the
+last folder and the path column of Largest files and search hides. Check a window change at both
+sizes. Closing the window does not quit: the app stays in the menu bar and the Dock, and clicking
+the Dock icon or Open leandisk in the menu brings the window back. Quit with ⌘Q or Quit leandisk.
+
+The menu bar item shows the startup volume's free space (`78G`, `1.2T`) beside a ring glyph; below
+10% free (or 5 GB) the ring closes and gains a dot, and it opens again only above 12%. It refreshes
+every 60 seconds and after a scan or delete, so a delete on a throwaway folder in the window should
+move the figure at once once enough space is freed to change the rounded text. Show in Menu Bar
+switches between Free Space, Icon Only and Hidden; the choice is kept in `menubar.json` in the app
+config directory (`~/Library/Application Support/<identifier>/`).
+
 ## Full Disk Access
 
 macOS gates `~/Library/Mail`, `~/Library/Safari`, other apps' containers and Time Machine data

@@ -37,6 +37,23 @@ export function sizeText(bytes: number): string {
   return sizeParts(bytes).join(" ");
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const DAYS_IN_WORDS = 30;
+
+/** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", then the date. */
+export function ago(at: number, now = Date.now()): string {
+  const ms = Math.max(now - at, 0);
+  if (ms < MINUTE_MS) return "just now";
+  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)} min ago`;
+  if (ms < DAY_MS) return `${Math.floor(ms / HOUR_MS)} h ago`;
+  const days = Math.floor(ms / DAY_MS);
+  if (days === 1) return "yesterday";
+  if (days < DAYS_IN_WORDS) return `${days} days ago`;
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 /** "2:05" for 125 seconds. */
 export function clock(ms: number): string {
   const s = Math.floor(ms / 1000);

@@ -1,5 +1,5 @@
 /* leandisk design tokens.
-   Style: framed sheet (tinted window frame holds the sidebar and title bar, the work sits on one sheet).
+   Style: one quiet column (title bar, ribbon, content, footer on one surface; decision 014).
    The first block is structure (type, space, shell, radius, motion) and holds in every theme.
    Colour is a theme: design/themes/*.json, checked by themes/theme.schema.json and audited and
    written below by tools/themes.mjs. Never edit the generated block by hand.
@@ -9,29 +9,30 @@
   /* type: the system face, because this is a native macOS window */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace; /* paths in the scan progress only */
-  --fs-title: 22px;    /* h1: the folder you are in */
-  --fs-figure: 28px;   /* the one figure that answers the screen (free space, basket total) */
-  --fs-section: 15px;  /* panel and section headings */
+  --fs-title: 15px;    /* the folder or screen you are on */
+  --fs-figure: 20px;   /* the one figure that answers the screen (scan read, basket total, freed) */
+  --fs-section: 13px;  /* dialog and panel headings, set strong */
   --fs-body: 13px;     /* macOS body size: rows, buttons, menus */
-  --fs-small: 12px;    /* meta, table headers, paths */
-  --fs-tiny: 11px;     /* sidebar group labels, shortcut hints; nothing smaller */
+  --fs-small: 11px;    /* meta, status line, paths */
+  --fs-tiny: 11px;     /* shortcut hints; nothing smaller */
   --lh-body: 18px;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-strong: 600;
 
-  /* space: 4px base, one gap everywhere inside the sheet */
+  /* space: 4px base, one gap everywhere */
   --s1: 4px;  --s2: 8px;  --s3: 12px;  --s4: 16px;  --s5: 20px;  --s6: 24px;  --s8: 32px;
-  --gap: 24px;
-  --pad: 24px;
+  --gap: 12px;
+  --pad: 12px;
 
-  /* shell */
-  --titlebar-h: 52px;     /* overlay title bar: traffic lights at x 20, y 19; the whole strip is the drag region */
-  --sidebar-w: 228px;
-  --sheet-inset: 8px;     /* sheet gap to the window's right and bottom edges */
-  --row-h: 32px;          /* list and table rows */
-  --control-h: 28px;      /* buttons and fields in bars */
-  --drawer-w: 400px;
+  /* shell: one column, 720x480 by default, 520x380 at the least */
+  --titlebar-h: 38px;     /* overlay title bar: traffic lights at x 14, y 13; the whole strip is the drag region */
+  --lights-w: 78px;       /* room the traffic lights take at the title bar's left */
+  --head-h: 32px;         /* the row above the ribbon: folder figure and view switch */
+  --ribbon-h: 6px;        /* the signature strip of the current folder */
+  --footer-h: 36px;       /* status line and basket, always there so nothing above it moves */
+  --row-h: 28px;          /* list and table rows */
+  --control-h: 24px;      /* buttons and fields in bars */
 
   /* radius: tight family, nested steps down */
   --radius-window: 12px;
@@ -40,15 +41,28 @@
   --radius-control: 6px;
   --radius-chip: 4px;
 
-  /* motion: short and functional; nothing moves at rest */
-  --dur-fast: 120ms;      /* hover, press, row highlight */
-  --dur-panel: 200ms;     /* drawer, popover, dialog in */
-  --dur-zoom: 320ms;      /* sunburst and treemap zoom in and out */
-  --dur-sweep: 1400ms;    /* one pass of the scan bar when the end is unknown; stopped under reduced motion */
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* motion: only where something went or came from; nothing moves at rest, frequent actions never move */
+  --dur-fade: 100ms;      /* basket count and size changing; folder fade under reduced motion */
+  --dur-fast: 120ms;      /* pointer hover colour, basket tick; never selection */
+  --dur-exit: 140ms;      /* anything leaving: palette, popover, context menu, removed row */
+  --dur-panel: 180ms;     /* palette, popover, dialog, Review and Done coming in */
+  --dur-nav: 240ms;       /* list into or out of a folder; navigations closer than this skip animation */
+  --dur-zoom: 280ms;      /* ribbon zoom and re-proportioning, treemap and sunburst zoom */
+  --dur-sweep: 1400ms;    /* one pass of the scan sweep when the end is unknown, linear so the loop has no seam */
+  --shift: 12px;          /* direction-aware list offset */
+  --rise: 4px;            /* palette and popover entry offset */
+  --ease-smooth: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  /* SwiftUI .smooth: spring(bounce: 0), omega = 2*pi/duration (WWDC23 "Animate with springs"),
+     sampled to 0.2% of settle; the shape holds at any duration */
+  :root {
+    --ease-smooth: linear(0, 0.099, 0.285, 0.47, 0.624, 0.741, 0.825, 0.884, 0.924, 0.951, 0.968, 0.98, 0.987, 0.992, 0.995, 0.997, 1);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-fast: 0ms; --dur-panel: 0ms; --dur-zoom: 0ms; }
+  :root { --shift: 0px; --rise: 0px; --dur-nav: var(--dur-fade); --dur-zoom: var(--dur-fast); }
 }
 
 /* @generated by tools/themes.mjs from themes/*.json. Edit the JSON, then run the script. */

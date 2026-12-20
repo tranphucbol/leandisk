@@ -619,6 +619,12 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Check for Updates… from a menu: a manual check, answered in the window.
+pub fn check_from_menu<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { check_now(&app, true).await });
+}
+
 fn on_menu<R: Runtime>(
     app: &AppHandle<R>,
     event: &MenuEvent,
@@ -626,10 +632,7 @@ fn on_menu<R: Runtime>(
     preferences: &Path,
 ) {
     match event.id().as_ref() {
-        MENU_CHECK => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { check_now(&app, true).await });
-        }
+        MENU_CHECK => check_from_menu(app),
         MENU_AUTOMATIC => {
             let updates = app.state::<AppUpdates>();
             let on = !updates.automatic();
@@ -644,6 +647,35 @@ fn on_menu<R: Runtime>(
         }
         _ => {}
     }
+}
+
+/// The Settings panel's switch: the same as the menu's, which it keeps ticked to match.
+pub fn set_automatic<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<()> {
+    let preferences = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| Error::Msg(format!("could not find the settings folder: {error}")))?;
+    save_automatic(&preferences, on).map_err(|error| {
+        Error::Msg(format!(
+            "could not save the update switch in {}: {error}",
+            preferences.display()
+        ))
+    })?;
+    app.state::<AppUpdates>().set_automatic(on);
+    let switch = app
+        .menu()
+        .and_then(|menu| {
+            menu.items()
+                .ok()?
+                .first()?
+                .as_submenu()?
+                .get(MENU_AUTOMATIC)
+        })
+        .and_then(|item| item.as_check_menuitem().cloned());
+    if let Some(switch) = switch {
+        let _ = switch.set_checked(on);
+    }
+    Ok(())
 }
 
 #[tauri::command]

@@ -27,3 +27,4 @@ Code, plans and other docs cite a record as `(decision NNN)` next to the rule it
 | 011 | [A v-tag on main is the release and its version; the update key never enters the repository](011-a-v-tag-on-main-is-the-release-and-the-version.md) |
 | 012 | [Releases are ad-hoc signed, without an Apple Developer ID](012-releases-are-ad-hoc-signed.md)                                                      |
 | 013 | [The release bundle is sealed with an ad-hoc signature](013-the-release-bundle-is-sealed-with-an-ad-hoc-signature.md)                               |
+| 014 | [The window is one small column, and leandisk lives in the menu bar](014-one-small-column-and-a-menu-bar-item.md)                                   |

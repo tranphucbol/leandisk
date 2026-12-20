@@ -1,303 +1,282 @@
-import type { ReactNode, RefObject } from "react";
-import type { FullDiskAccess, NodeInfo, Place, UpdateStatus, Volume } from "./api";
-import { plural, sizeText } from "./format";
+import { Fragment, useEffect, useRef, type ReactNode, type RefObject } from "react";
+import type { NodeInfo, Place, UpdateStatus, Volume } from "./api";
+import { formatCount, sizeText } from "./format";
 import type { ViewName } from "./store";
-import { SYSTEM_THEME, THEMES } from "./theme";
-import { Capacity, Icon, Mark, Size, placeIcon } from "./ui";
+import { tilde } from "./tree";
+import { Icon, placeIcon } from "./ui";
 
-export function Sidebar(props: {
-  volumes: Volume[];
-  places: Place[];
-  current: string | null;
-  scanning: string | null;
-  basketVolume: string | null;
-  basketSize: number;
-  placeSize: (path: string) => number | undefined;
-  onPick: (path: string) => void;
-  onOpen: (path: string) => void;
-  onScanFolder: () => void;
-  unreadable: number;
-  fda: FullDiskAccess;
-  onWhy: () => void;
-  theme: string;
-  onTheme: (id: string) => void;
-}) {
-  const { volumes, places, current, scanning, basketVolume, basketSize, placeSize } = props;
-  return (
-    <aside className="side" aria-label="Disks and places">
-      <div className="brand" data-tauri-drag-region>
-        <Mark />
-        leandisk
-      </div>
-      <div className="side-scroll">
-        <div className="grp">Disks</div>
-        {volumes.map((v) => {
-          const bk = basketVolume === v.mountPoint ? Math.min(basketSize, v.used) : 0;
-          return (
-            <button
-              key={v.mountPoint}
-              className="nav-row vol"
-              aria-current={current === v.mountPoint}
-              onClick={() =>
-                placeSize(v.mountPoint) !== undefined ? props.onOpen(v.mountPoint) : props.onPick(v.mountPoint)
-              }
-              title={v.mountPoint}
-            >
-              <span className="top">
-                <Icon name={v.isRemovable ? "eject" : "drive"} />
-                <span className="lbl">{v.name}</span>
-                {scanning === v.mountPoint ? <span className="fig">Scanning</span> : null}
-              </span>
-              <Capacity volume={v} basket={bk} />
-              <span className="meta">
-                <span>{sizeText(v.available)} free</span>
-                {bk > 0 ? <b>+{sizeText(bk)}</b> : null}
-              </span>
-            </button>
-          );
-        })}
-        <div className="grp">Places</div>
-        {places.map((p) => {
-          const size = placeSize(p.path);
-          return (
-            <button
-              key={p.path}
-              className="nav-row"
-              aria-current={current === p.path}
-              title={p.path}
-              onClick={() => (size !== undefined ? props.onOpen(p.path) : props.onPick(p.path))}
-            >
-              <Icon name={placeIcon(p.name)} />
-              <span className="lbl">{p.name}</span>
-              {size !== undefined ? (
-                <span className="fig num">{sizeText(size)}</span>
-              ) : scanning === p.path ? (
-                <span className="fig">Scanning</span>
-              ) : null}
-            </button>
-          );
-        })}
-        <button className="nav-row" onClick={props.onScanFolder}>
-          <Icon name="plus" />
-          <span className="lbl">Scan a folder…</span>
-          <kbd>⇧⌘O</kbd>
-        </button>
-        <div className="grow" />
-      </div>
-      {props.unreadable > 0 ? (
-        <button className="side-foot" onClick={props.onWhy}>
-          <Icon name="warn" size={14} />
-          <span>
-            <u>{plural(props.unreadable, "item")}</u> couldn’t be read.
-            {props.fda === "granted" ? "" : " Grant Full Disk Access to include them."}
-          </span>
-        </button>
-      ) : null}
-      <label className="theme-pick">
-        Theme
-        <select
-          value={props.theme}
-          onChange={(e) => {
-            props.onTheme(e.target.value);
-            // Give the keys back to the window, or the arrows keep changing the theme.
-            e.target.blur();
-          }}
-        >
-          <option value={SYSTEM_THEME}>Match macOS</option>
-          {THEMES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-      </label>
-    </aside>
-  );
-}
+/** Crumbs between the first and the last two hide below this window width (docs/design-system.md, Shell). */
+const CRUMBS_KEPT = 2;
 
 export function TitleBar({
   searchRef,
   ...props
 }: {
-  canBack: boolean;
-  canFwd: boolean;
-  onBack: () => void;
-  onFwd: () => void;
+  source: { name: string; free: number | null } | null;
+  sourceOpen: boolean;
+  onSource: () => void;
+  crumbs: ReactNode;
   query: string;
   onQuery: (q: string) => void;
   searchRef: RefObject<HTMLInputElement | null>;
   searchable: boolean;
-  canRescan: boolean;
-  onRescan: () => void;
-  basketCount: number;
-  basketSize: number;
-  onBasket: () => void;
+  warn: boolean;
+  onWarn: () => void;
   update: UpdateStatus;
   onDownload: () => void;
   onRestart: () => void;
 }) {
   return (
-    <div className="top" data-tauri-drag-region>
-      <div className="top-l" data-tauri-drag-region>
-        <button className="ibtn" aria-label="Back" title="Back (⌘[)" disabled={!props.canBack} onClick={props.onBack}>
-          <Icon name="back" />
-        </button>
+    <header className="top" data-tauri-drag-region>
+      {props.source ? (
         <button
-          className="ibtn"
-          aria-label="Forward"
-          title="Forward (⌘])"
-          disabled={!props.canFwd}
-          onClick={props.onFwd}
+          className="source"
+          aria-haspopup="menu"
+          aria-expanded={props.sourceOpen}
+          onClick={props.onSource}
+          title="Disks and folders"
         >
-          <Icon name="fwd" />
+          <span className="nm">{props.source.name}</span>
+          {props.source.free !== null ? <span className="free">{sizeText(props.source.free)} free</span> : null}
+          <Icon name="down2" size={12} />
         </button>
+      ) : (
+        <span className="brand" data-tauri-drag-region>
+          leandisk
+        </span>
+      )}
+      <div className="crumb-slot" data-tauri-drag-region>
+        {props.crumbs}
       </div>
-      <label className={props.searchable ? "search" : "search off"}>
-        <Icon name="search" size={14} />
-        <input
-          ref={searchRef}
-          type="search"
-          aria-label="Search names or extensions"
-          placeholder={props.searchable ? "Search names or extensions" : "Search after a scan"}
-          disabled={!props.searchable}
-          value={props.query}
-          spellCheck={false}
-          autoCorrect="off"
-          onChange={(e) => props.onQuery(e.target.value)}
-        />
-        <kbd>⌘F</kbd>
-      </label>
-      <div className="top-r" data-tauri-drag-region>
-        <UpdateChip status={props.update} onDownload={props.onDownload} onRestart={props.onRestart} />
+      {props.searchable ? (
+        <label className={props.query ? "search on" : "search"}>
+          <Icon name="search" size={13} />
+          <input
+            ref={searchRef}
+            type="search"
+            aria-label="Search names or extensions"
+            placeholder="Search"
+            value={props.query}
+            spellCheck={false}
+            autoCorrect="off"
+            onChange={(e) => props.onQuery(e.target.value)}
+          />
+        </label>
+      ) : null}
+      <UpdateDot status={props.update} onDownload={props.onDownload} onRestart={props.onRestart} />
+      {props.warn ? (
         <button
-          className="ibtn"
-          aria-label="Rescan"
-          title="Rescan (⌘R)"
-          disabled={!props.canRescan}
-          onClick={props.onRescan}
+          className="ibtn warn"
+          aria-label="Some items couldn’t be read"
+          title="Couldn’t read"
+          onClick={props.onWarn}
         >
-          <Icon name="rescan" />
+          <Icon name="warn" size={14} />
         </button>
-        <button className="basket-btn" onClick={props.onBasket} title="Basket (⇧⌘B)">
-          <Icon name="basket" />
-          Basket
-          {props.basketCount > 0 ? (
-            <>
-              <span className="n">{props.basketCount}</span>
-              <span className="num">{sizeText(props.basketSize)}</span>
-            </>
-          ) : (
-            <span className="z">empty</span>
-          )}
-        </button>
-      </div>
-    </div>
+      ) : null}
+    </header>
   );
 }
 
-/** Sits left of Rescan in the right-aligned group, so a chip coming and going never moves Rescan or Basket. */
-function UpdateChip(props: { status: UpdateStatus; onDownload: () => void; onRestart: () => void }) {
+function UpdateDot(props: { status: UpdateStatus; onDownload: () => void; onRestart: () => void }) {
   const s = props.status;
   if (s.phase === "available")
     return (
-      <button className="chip" onClick={props.onDownload} title={`Download leandisk ${s.version}`}>
-        <Icon name="down" />
-        Update {s.version}
+      <button className="ibtn upd" onClick={props.onDownload} title={`Download leandisk ${s.version}`}>
+        <Icon name="down" size={14} />
       </button>
     );
   if (s.phase === "downloading")
     return (
-      <span className="chip progress" role="status">
-        <Icon name="down" />
-        <span>
-          Downloading
-          {s.total ? <span className="num"> {Math.min(100, Math.floor((s.received / s.total) * 100))}%</span> : "…"}
-        </span>
+      <span className="upd-p num" role="status" title={`Downloading leandisk ${s.version}`}>
+        {s.total ? `${Math.min(100, Math.floor((s.received / s.total) * 100))}%` : "…"}
       </span>
     );
   if (s.phase === "ready")
     return (
-      <button className="chip" onClick={props.onRestart}>
-        <Icon name="down" />
-        Restart to update {s.version}
+      <button className="ibtn upd" onClick={props.onRestart} title={`Restart to update to ${s.version}`}>
+        <Icon name="rescan" size={14} />
       </button>
     );
   return null;
 }
 
-const TABS: { id: ViewName; label: string; key: string }[] = [
-  { id: "sunburst", label: "Sunburst", key: "⌘1" },
-  { id: "treemap", label: "Treemap", key: "⌘2" },
-  { id: "list", label: "List", key: "⌘3" },
-  { id: "largest", label: "Largest files", key: "⌘4" },
-];
+/** The volumes, the quick places and a folder picker, under the source button. */
+export function SourceMenu(props: {
+  volumes: Volume[];
+  places: Place[];
+  home: string;
+  current: string | null;
+  canRescan: boolean;
+  onPick: (path: string) => void;
+  onChoose: () => void;
+  onRescan: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { onClose } = props;
+  useEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const close = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest(".src-menu, .source"))) onClose();
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [onClose]);
+  return (
+    <div className="menu src-menu" ref={ref} role="menu">
+      {props.volumes.map((v) => (
+        <button
+          key={v.mountPoint}
+          role="menuitem"
+          aria-current={props.current === v.mountPoint}
+          onClick={() => props.onPick(v.mountPoint)}
+        >
+          <Icon name={v.isRemovable ? "eject" : "drive"} size={14} />
+          <span className="lbl">{v.name}</span>
+          <span className="fig">{sizeText(v.available)} free</span>
+        </button>
+      ))}
+      <hr />
+      {props.places.map((p) => (
+        <button
+          key={p.path}
+          role="menuitem"
+          aria-current={props.current === p.path}
+          onClick={() => props.onPick(p.path)}
+          title={tilde(p.path, props.home)}
+        >
+          <Icon name={placeIcon(p.name)} size={14} />
+          <span className="lbl">{p.name}</span>
+        </button>
+      ))}
+      <hr />
+      <button role="menuitem" onClick={props.onChoose}>
+        <Icon name="folder" size={14} />
+        <span className="lbl">Choose folder…</span>
+        <kbd>⇧⌘O</kbd>
+      </button>
+      <button role="menuitem" disabled={!props.canRescan} onClick={props.onRescan}>
+        <Icon name="rescan" size={14} />
+        <span className="lbl">Rescan</span>
+        <kbd>⌘R</kbd>
+      </button>
+    </div>
+  );
+}
 
 export function Crumbs({ info, self, onZoom }: { info: NodeInfo; self?: boolean; onZoom: (id: number) => void }) {
-  const above = self ? info.ancestors : info.ancestors.slice(0, -1);
+  // The source button names the scan root, so the crumbs start below it.
+  const below = info.ancestors.slice(1);
+  const last = self ? below.length : below.length - 1;
   return (
     <nav className="crumbs" aria-label="Path">
-      {above.map((c, i) => (
-        <span key={c.id}>
-          {i > 0 ? <span className="sep">›</span> : null}
-          <button onClick={() => onZoom(c.id)}>{c.name}</button>
-        </span>
-      ))}
-      {above.length > 0 ? <span className="sep">›</span> : null}
+      {below.map((c, i) => {
+        const mid = i > 0 && i < below.length - CRUMBS_KEPT;
+        return (
+          <Fragment key={c.id}>
+            {i === 1 && mid ? <span className="gap">/ …</span> : null}
+            <span className={mid ? "mid" : undefined}>
+              <span className="sep">/</span>
+              {i === last ? (
+                <span className="here">{c.name}</span>
+              ) : (
+                <button onClick={() => onZoom(c.id)}>{c.name}</button>
+              )}
+            </span>
+          </Fragment>
+        );
+      })}
     </nav>
   );
 }
 
-export function Tabs(props: {
+const VIEWS: { id: ViewName; label: string; key: string; icon: "list" | "map" | "rings" }[] = [
+  { id: "list", label: "List", key: "⌘1", icon: "list" },
+  { id: "map", label: "Treemap", key: "⌘2", icon: "map" },
+  { id: "rings", label: "Sunburst", key: "⌘3", icon: "rings" },
+];
+
+/** The row above the ribbon: what the screen shows on the left, how it is drawn on the right. */
+export function Head(props: {
+  children: ReactNode;
   view: ViewName;
-  searching: boolean;
   onView: (v: ViewName) => void;
-  scannedAt: Date | null;
+  filesOnly: boolean;
+  onFiles: () => void;
+  searching: boolean;
 }) {
-  const time = props.scannedAt?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return (
-    <div className="tabs" role="tablist">
-      {TABS.map((t) => (
-        <button
-          key={t.id}
-          role="tab"
-          className="tab"
-          aria-selected={props.view === t.id}
-          title={`${t.label} (${t.key})`}
-          onClick={() => props.onView(t.id)}
-        >
-          {t.label}
-        </button>
-      ))}
-      {props.searching ? (
-        <button
-          role="tab"
-          className="tab"
-          aria-selected={props.view === "search"}
-          onClick={() => props.onView("search")}
-        >
-          Search results
-        </button>
-      ) : null}
-      {time ? <span className="end">Scanned at {time}</span> : null}
+    <div className="head">
+      <div className="head-l">{props.children}</div>
+      <button
+        className="tog"
+        aria-pressed={props.filesOnly}
+        disabled={props.searching}
+        onClick={props.onFiles}
+        title="Largest files (⌘4)"
+      >
+        Largest files
+      </button>
+      <div className="vsw" role="group" aria-label="View">
+        {VIEWS.map((v) => (
+          <button
+            key={v.id}
+            aria-pressed={props.view === v.id && !props.filesOnly && !props.searching}
+            aria-label={v.label}
+            title={`${v.label} (${v.key})`}
+            onClick={() => props.onView(v.id)}
+          >
+            <Icon name={v.icon} size={14} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
-export function Head(props: { title: ReactNode; size?: number; sub?: ReactNode; acts?: ReactNode }) {
+/** The figure at the head's left: a size and a muted line after it. */
+export function Figure({ size, sub }: { size: string; sub?: ReactNode }) {
   return (
-    <div className="head">
-      <div className="t">
-        <h1>
-          {props.title}
-          {props.size !== undefined ? (
-            <span className="sz">
-              <Size bytes={props.size} />
-            </span>
-          ) : null}
-        </h1>
-        {props.sub ? <p className="sub">{props.sub}</p> : null}
-      </div>
-      {props.acts ? <div className="acts">{props.acts}</div> : null}
-    </div>
+    <span className="fig-l">
+      <b className="num">{size}</b>
+      {sub ? <span className="u">{sub}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * Always there, so the basket filling never moves the list: the selection on the left, the basket
+ * on the right once it holds something.
+ */
+export function Footer(props: {
+  status: ReactNode;
+  count: number;
+  size: number;
+  freeAfter: number | null;
+  reviewing: boolean;
+  onReview: () => void;
+  onSettings: () => void;
+}) {
+  return (
+    <footer className="foot">
+      <div className="status">{props.status}</div>
+      {props.count > 0 ? (
+        <div className="bk">
+          <Icon name="basket" size={14} />
+          <span className="bk-n num" key={`${props.count}:${props.size}`}>
+            {formatCount(props.count)} · {sizeText(props.size)}
+          </span>
+          {props.freeAfter !== null ? <span className="u">{sizeText(props.freeAfter)} free after</span> : null}
+          <button className={props.reviewing ? "btn sm" : "btn sm primary"} onClick={props.onReview}>
+            {props.reviewing ? "Back" : "Review"}
+            <kbd>⇧⌘B</kbd>
+          </button>
+        </div>
+      ) : null}
+      <button className="ibtn" aria-label="Settings" title="Settings (⌘,)" onClick={props.onSettings}>
+        <Icon name="gear" size={15} />
+      </button>
+    </footer>
   );
 }

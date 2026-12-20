@@ -62,8 +62,8 @@ check on the tagged commit.
 Most of a session's tokens go to finding code, not changing it.
 
 - Map unfamiliar code with one `explore` subagent using the brief below.
-- Read a file whole when it fits one read. The largest are `src/app.css` (1594 lines),
-  `src-tauri/src/update.rs` (1080, half of it tests) and `src/App.tsx` (913).
+- Read a file whole when it fits one read. The largest are `src/app.css` (1456 lines),
+  `src/App.tsx` (1183) and `src-tauri/src/update.rs` (1080, half of it tests).
 - Send independent reads and searches in one turn.
 - Find a spot with `grep -n` and context lines, not `sed -n` windows.
 - Do not re-read a file unchanged since you last read it, even after compression.
@@ -80,12 +80,15 @@ Read only; return a list, no advice.
 ```text
 src/                            the window (React 19, TypeScript, Vite)
   main.tsx                      React entry; loads design/tokens.css and app.css
-  App.tsx                       the window's state: scan, zoom, basket, delete, and which screen shows
+  App.tsx                       the window's state: scan, zoom, basket, delete, palette, and which screen shows
   api.ts                        typed wrappers for every command and event; types mirror the Rust JSON
-  screens.tsx                   Start (volumes, places) and Scanning screens
-  chrome.tsx                    sidebar, title bar, breadcrumbs, view tabs, section head
-  views.tsx                     sunburst, treemap, list, largest files and search views
+  screens.tsx                   Start (volumes, places), Ready and Scanning screens, the scan ribbon
+  chrome.tsx                    title bar, source menu, crumbs, head with the view switch, footer
+  views.tsx                     ribbon, list, treemap, sunburst, and the file table for largest files and search
   floating.tsx                  tooltip, context menu, basket review, confirm, done, Full Disk Access
+  palette.tsx                   the ⌘K command palette
+  settings.tsx                  the Settings sheet (⌘,): theme, menu bar item, keep running, login, updates
+  motion.ts                     motion tokens read from CSS, play, tween, navigation pacing
   ui.tsx                        icons and small shared pieces (size, highlighted match, tail path)
   store.ts                      view names, the context passed to views, box measuring
   tree.ts                       fetched view nodes, basket items, path helpers, treemap layout
@@ -102,12 +105,15 @@ src-tauri/                      the Rust side (crate leandisk_lib)
   src/access.rs                 Full Disk Access check by probing a protected file
   src/apfs.rs                   the one unsafe module: clone private sizes, a volume's used space
   src/update.rs                 self-update: install guards, status machine, menu items, 2-hour timer
+  src/menubar.rs                the menu bar item: free-space title, low-space glyph, native menu, 60s refresh
+  src/settings.rs               Settings… menu item, keep-running and open-at-login preferences
   src/error.rs                  Error enum, serialized to the window as a string
   examples/scan.rs              command-line scan for comparing with du, live top-level sizes
   examples/trash_check.rs       moves a throwaway folder to the Trash through delete_from
   examples/clone_check.rs       clones in a throwaway folder: size shown against space freed
   examples/verify_update.rs     an update payload's signature against the committed public key
   capabilities/default.json     window permissions (core, start dragging, dialog open)
+  icons/menubar*.png            the menu bar template glyphs, drawn by design/tools/menubar.mjs
   tauri.conf.json               window, bundle targets, updater endpoint and public key
 docs/decisions/                 decision records, indexed in README.md
 docs/plans/                     TEMPLATE.md only; plans stay local
@@ -125,9 +131,9 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
 - Read `docs/decisions/` before changing what it covers: platform reach (002), the Tauri and React
   split (003), the tree model (004), how a size is counted (005), how deletion works (006), how Full
   Disk Access is detected (007), the unsafe module (008), clones (009), self-update (010), releases
-  and the update key (011), ad-hoc signing (012), the sealed bundle (013). A new durable choice gets
-  the next-numbered record from `docs/decisions/TEMPLATE.md`, listed in the index, stating what it
-  costs.
+  and the update key (011), ad-hoc signing (012), the sealed bundle (013), the one-column window and
+  the menu bar item (014). A new durable choice gets the next-numbered record from
+  `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
 - macOS facilities are called directly, with no `cfg` branches or fallbacks for other platforms

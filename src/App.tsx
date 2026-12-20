@@ -2,14 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   ROOT,
   cancelScan,
+  checkForUpdates,
   chooseFolder,
   deleteItems,
   downloadUpdate,
   fullDiskAccess,
   largestFiles,
   listVolumes,
+  menubarPreference,
   nodeInfo,
   nodeView,
+  onMenubarAction,
+  onOpenSettings,
+  onMenubarChanged,
+  onDragDrop,
   onScanDone,
   onScanProgress,
   onUpdateAnswer,
@@ -20,10 +26,13 @@ import {
   restartToUpdate,
   reveal,
   search,
+  setMenubarPreference,
   startScan,
   updateStatus,
   type FileRow,
   type FullDiskAccess,
+  type MenubarAction,
+  type MenubarDisplay,
   type NodeInfo,
   type Place,
   type ScanDone,
@@ -33,7 +42,7 @@ import {
   type UpdateStatus,
   type Volume,
 } from "./api";
-import { Crumbs, Head, Sidebar, Tabs, TitleBar } from "./chrome";
+import { Crumbs, Figure, Footer, Head, SourceMenu, TitleBar } from "./chrome";
 import { assignHues, forgetScanSizes, readPalette } from "./colour";
 import {
   ConfirmDelete,
@@ -49,12 +58,16 @@ import {
   type UpdateAnswerStatus,
 } from "./floating";
 import { formatCount, plural, sizeText } from "./format";
-import { Ready, Scanning, Start } from "./screens";
+import { markNav } from "./motion";
+import { Palette, type Action } from "./palette";
+import { loadScans, remember } from "./recent";
+import { Ready, ScanBar, Scanning, Start } from "./screens";
 import type { Ctx, ViewName } from "./store";
-import { useTheme } from "./theme";
-import { baseName, coveredBy, isProtected, link, toItem, type Item, type VNode } from "./tree";
-import { Icon } from "./ui";
-import { FileTable, ListView, SunburstView, TreemapView, type ListRow } from "./views";
+import { SettingsSheet } from "./settings";
+import { SYSTEM_THEME, THEMES, useTheme } from "./theme";
+import { baseName, coveredBy, isProtected, link, tilde, toItem, type Item, type VNode } from "./tree";
+import { Icon, Size, TailPath } from "./ui";
+import { FileTable, ListView, Ribbon, SunburstView, TreemapView, type ListRow } from "./views";
 
 type Phase = "start" | "scanning" | "results";
 
@@ -69,7 +82,10 @@ interface Scan {
 interface Main {
   key: string;
   info: NodeInfo;
+  /** A few levels deep, for the ribbon, the treemap and the sunburst. */
   tree: VNode;
+  /** One level, for the list. */
+  list: VNode;
 }
 
 /** Views fetch at most this much: rings and treemap levels drawn, and children per folder. */
@@ -85,14 +101,24 @@ const SEARCH_DELAY_MS = 150;
 const OUTSIDE_NOTE_SHARE = 0.01;
 /** Free space is read again this often while the window is visible; other apps change it all the time. */
 const VOLUME_POLL_MS = 5000;
+/** Transitions stay off until the window has not been resized for this long. */
+const RESIZE_SETTLE_MS = 150;
 
 const GROUPS = {
-  all: { label: "All files", ext: null },
+  all: { label: "All", ext: null },
   video: { label: "Videos", ext: ["mov", "mp4", "m4v", "mkv", "avi"] },
   disk: { label: "Disk images", ext: ["iso", "dmg", "raw", "sparseimage", "img"] },
   archive: { label: "Archives", ext: ["zip", "xip", "gz", "tar", "7z", "rar"] },
 } as const;
 type Group = keyof typeof GROUPS;
+
+const VIEW_KEYS: ViewName[] = ["list", "map", "rings"];
+const VIEW_TITLES: Record<ViewName, string> = { list: "List", map: "Treemap", rings: "Sunburst" };
+const MENUBAR_TITLES: Record<MenubarDisplay, string> = {
+  freeSpace: "Free space",
+  iconOnly: "Icon only",
+  hidden: "Hidden",
+};
 
 function volumeOf(path: string, volumes: Volume[]): Volume | null {
   let best: Volume | null = null;
@@ -148,21 +174,20 @@ export default function App() {
   const [done, setDone] = useState<ScanDone | null>(null);
   const [scannedAt, setScannedAt] = useState<Date | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** A disk or place picked in the sidebar; it scans only when the user says so. */
+  /** A disk or place picked while results or a scan are on screen; it scans only when the user says so. */
   const [ready, setReady] = useState<string | null>(null);
 
   const [rootId, setRootId] = useState(ROOT);
   const [back, setBack] = useState<number[]>([]);
   const [fwd, setFwd] = useState<number[]>([]);
-  const [view, setView] = useState<ViewName>("sunburst");
-  const [chartView, setChartView] = useState<ViewName>("sunburst");
+  const [view, setView] = useState<ViewName>("list");
+  const [filesOnly, setFilesOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
   const [group, setGroup] = useState<Group>("all");
 
   const [main, setMain] = useState<Main | null>(null);
   const [overview, setOverview] = useState<{ version: number; tree: VNode } | null>(null);
-  const [listState, setListState] = useState<{ key: string; tree: VNode } | null>(null);
   const [opened, setOpened] = useState<{ key: string; nodes: Map<number, VNode> }>({ key: "", nodes: new Map() });
   const [largest, setLargest] = useState<{ key: string; rows: FileRow[] } | null>(null);
   const [found, setFound] = useState<{ key: string; result: SearchResult } | null>(null);
@@ -171,16 +196,23 @@ export default function App() {
   const [hover, setHover] = useState<{ item: Item; x?: number; y?: number } | null>(null);
   const [menu, setMenu] = useState<{ item: Item; x: number; y: number } | null>(null);
   const [basket, setBasket] = useState<Map<number, Item>>(new Map());
-  const [drawer, setDrawer] = useState<"review" | "done" | null>(null);
+  const [panel, setPanel] = useState<"review" | "done" | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [fdaOpen, setFdaOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [palette, setPalette] = useState<Action[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [update, setUpdate] = useState<UpdateStatus>({ phase: "idle" });
   const [answer, setAnswer] = useState<UpdateAnswerStatus | null>(null);
   const [restartAsk, setRestartAsk] = useState(false);
   const [restarting, setRestarting] = useState(false);
+  const [menubar, setMenubar] = useState<MenubarDisplay | null>(null);
+  const [scans, setScans] = useState(loadScans);
+  const [dragging, setDragging] = useState(false);
 
+  const winRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   /** Events from scans older than this are dropped; generations only grow. */
   const minGeneration = useRef(0);
@@ -193,23 +225,23 @@ export default function App() {
     [fail],
   );
 
-  /** A stuck System Settings makes the first try wait two seconds before a fresh one starts. */
-  const [openingFda, setOpeningFda] = useState(false);
   const openFda = useCallback(() => {
-    setOpeningFda(true);
-    openFullDiskAccessSettings()
-      .catch(fail)
-      .finally(() => setOpeningFda(false));
+    openFullDiskAccessSettings().catch(fail);
   }, [fail]);
 
   const home = places.find((p) => p.name === "Home")?.path ?? "";
   const key = `${rootId}:${version}`;
-  const info = main?.key === key ? main.info : null;
-  const tree = main?.key === key ? main.tree : null;
+  // The folder on screen stays until the next one has arrived, so navigating never flashes empty.
+  const info = main?.info ?? null;
+  const tree = main?.tree ?? null;
+  const listTree = main?.list ?? null;
+  const shownKey = main?.key ?? "";
   const hues = useMemo(() => (tree ? assignHues(tree, pal) : null), [tree, pal]);
   const scanVolume = scan ? volumeOf(scan.path, volumes) : null;
   const basketItems = useMemo(() => [...basket.values()], [basket]);
   const basketSize = basketItems.reduce((s, b) => s + b.size, 0);
+  const q = query.trim();
+  const searching = q !== "";
 
   /* ---------- backend events and lists ---------- */
 
@@ -262,6 +294,7 @@ export default function App() {
         return;
       }
       forgetScanSizes();
+      setScans((s) => remember(s, { path: d.path, size: d.bytes, at: Date.now() }));
       setScannedAt(new Date());
       setVersion((v) => v + 1);
       setPhase("results");
@@ -289,6 +322,34 @@ export default function App() {
       answerOff.then((off) => off(), fail);
     };
   }, [fail]);
+
+  useEffect(() => {
+    let heard = false;
+    const off = onMenubarChanged((d) => {
+      heard = true;
+      setMenubar(d);
+    });
+    menubarPreference().then((d) => heard || setMenubar(d), fail);
+    return () => {
+      off.then((f) => f(), fail);
+    };
+  }, [fail]);
+
+  useEffect(() => {
+    const win = winRef.current;
+    if (!win) return;
+    let timer: number | undefined;
+    const resized = () => {
+      win.classList.add("resizing");
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => win.classList.remove("resizing"), RESIZE_SETTLE_MS);
+    };
+    window.addEventListener("resize", resized);
+    return () => {
+      window.removeEventListener("resize", resized);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   /** A failure the backend explains arrives as an update-answer; this covers a refusal it sends no answer for. */
   const updateFailed = useCallback((e: unknown) => {
@@ -340,19 +401,20 @@ export default function App() {
       setUnreadable([]);
       setDone(null);
       setNotice(null);
+      setMain(null);
       setRootId(ROOT);
       setBack([]);
       setFwd([]);
-      setView("sunburst");
-      setChartView("sunburst");
+      setFilesOnly(false);
       setQuery("");
       setSel(null);
       setHover(null);
       setMenu(null);
       setBasket(new Map());
-      setDrawer(null);
+      setPanel(null);
       setLastRun(null);
       setFdaOpen(false);
+      setSourceOpen(false);
       startScan(path).then((g) => {
         minGeneration.current = Math.max(minGeneration.current, g);
       }, fail);
@@ -360,7 +422,26 @@ export default function App() {
     [nameOf, wholeVolume, fail],
   );
 
+  // A drop while a scan runs is ignored rather than cancelling the scan the user is waiting on.
+  const scanning = phase === "scanning";
+  useEffect(() => {
+    const off = onDragDrop((e) => {
+      if (scanning) return;
+      if (e.type === "enter") setDragging(true);
+      else if (e.type === "leave") setDragging(false);
+      else if (e.type === "drop") {
+        setDragging(false);
+        const [path] = e.paths;
+        if (path) beginScan(path);
+      }
+    });
+    return () => {
+      off.then((f) => f(), fail);
+    };
+  }, [scanning, beginScan, fail]);
+
   const scanFolder = useCallback(() => {
+    setSourceOpen(false);
     chooseFolder().then((path) => {
       if (path) beginScan(path);
     }, fail);
@@ -371,11 +452,15 @@ export default function App() {
   useEffect(() => {
     if (phase !== "results") return;
     let live = true;
-    Promise.all([nodeInfo(rootId), nodeView(rootId, CHART_DEPTH, CHART_MIN_FRACTION, CHART_CAP)]).then(([i, v]) => {
+    Promise.all([
+      nodeInfo(rootId),
+      nodeView(rootId, CHART_DEPTH, CHART_MIN_FRACTION, CHART_CAP),
+      nodeView(rootId, 1, 0, LIST_CAP),
+    ]).then(([i, v, l]) => {
       if (!live) return;
       // A deleted folder resolves to its closest remaining parent.
       if (i.id !== rootId) setRootId(i.id);
-      else setMain({ key: `${rootId}:${version}`, info: i, tree: link(v, i.path) });
+      else setMain({ key: `${rootId}:${version}`, info: i, tree: link(v, i.path), list: link(l, i.path) });
     }, fail);
     return () => {
       live = false;
@@ -391,18 +476,11 @@ export default function App() {
   }, [phase, version, fail]);
 
   useEffect(() => {
-    if (view !== "list" || !info) return;
-    const k = `${info.id}:${version}`;
-    nodeView(info.id, 1, 0, LIST_CAP).then((v) => setListState({ key: k, tree: link(v, info.path) }), fail);
-  }, [view, info, version, fail]);
-
-  useEffect(() => {
-    if (view !== "largest" || phase !== "results") return;
+    if (!filesOnly || phase !== "results") return;
     const k = `${rootId}:${version}`;
     largestFiles(rootId, FILES_LIMIT).then((rows) => setLargest({ key: k, rows }), fail);
-  }, [view, phase, rootId, version, fail]);
+  }, [filesOnly, phase, rootId, version, fail]);
 
-  const q = query.trim();
   useEffect(() => {
     if (!q || phase !== "results") return;
     const k = `${rootId}:${version}:${q}`;
@@ -412,8 +490,10 @@ export default function App() {
     return () => clearTimeout(t);
   }, [q, phase, rootId, version, fail]);
 
-  const listTree = listState?.key === key ? listState.tree : null;
-  const openNodes = useMemo(() => (opened.key === key ? opened.nodes : new Map<number, VNode>()), [opened, key]);
+  const openNodes = useMemo(
+    () => (opened.key === shownKey ? opened.nodes : new Map<number, VNode>()),
+    [opened, shownKey],
+  );
   const listRows = useMemo(() => {
     const rows: ListRow[] = [];
     const add = (nodes: VNode[] | undefined, depth: number) => {
@@ -432,19 +512,19 @@ export default function App() {
       if (openNodes.has(n.id)) {
         const next = new Map(openNodes);
         next.delete(n.id);
-        setOpened({ key, nodes: next });
+        setOpened({ key: shownKey, nodes: next });
         return;
       }
       nodeView(n.id, 1, 0, LIST_CAP).then((v) => {
         const node = link(v, n.path, n.parent);
         setOpened((o) => {
-          const next = new Map(o.key === key ? o.nodes : []);
+          const next = new Map(o.key === shownKey ? o.nodes : []);
           next.set(n.id, node);
-          return { key, nodes: next };
+          return { key: shownKey, nodes: next };
         });
       }, fail);
     },
-    [openNodes, key, fail],
+    [openNodes, shownKey, fail],
   );
 
   const largestRows = useMemo(() => {
@@ -479,17 +559,16 @@ export default function App() {
   const zoom = useCallback(
     (id: number) => {
       if (id === rootId) return;
+      markNav();
       setBack((b) => [...b, rootId]);
       setFwd([]);
       setRootId(id);
       setSel(null);
       setHover(null);
-      if (view === "search") {
-        setQuery("");
-        setView(chartView);
-      }
+      setPanel(null);
+      if (searching) setQuery("");
     },
-    [rootId, view, chartView],
+    [rootId, searching],
   );
 
   const up = useCallback(() => {
@@ -500,6 +579,7 @@ export default function App() {
   const goBack = useCallback(() => {
     const to = back[back.length - 1];
     if (to === undefined) return;
+    markNav();
     setBack(back.slice(0, -1));
     setFwd([rootId, ...fwd]);
     setRootId(to);
@@ -509,6 +589,7 @@ export default function App() {
   const goFwd = useCallback(() => {
     const to = fwd[0];
     if (to === undefined) return;
+    markNav();
     setFwd(fwd.slice(1));
     setBack([...back, rootId]);
     setRootId(to);
@@ -517,31 +598,37 @@ export default function App() {
 
   const chooseView = useCallback((v: ViewName) => {
     setView(v);
-    if (v !== "search") setChartView(v);
+    setFilesOnly(false);
+    setQuery("");
+    setPanel(null);
     setSel(null);
   }, []);
 
-  const typeQuery = useCallback(
-    (text: string) => {
-      setQuery(text);
-      if (text.trim() && view !== "search") setView("search");
-      if (!text.trim() && view === "search") setView(chartView);
-    },
-    [view, chartView],
-  );
+  const toggleFiles = useCallback(() => {
+    setFilesOnly((f) => !f);
+    setQuery("");
+    setPanel(null);
+    setSel(null);
+  }, []);
 
-  const openPathAt = useCallback(
-    (path: string) => {
-      const node = findPath(overview?.tree ?? null, path);
-      setReady(node ? null : path);
-      if (node) zoom(node.id);
-    },
-    [overview, zoom],
-  );
+  const typeQuery = useCallback((text: string) => {
+    setQuery(text);
+    setPanel(null);
+  }, []);
 
+  /** A disk or place from the source menu, the palette or the menu bar. */
   const pick = useCallback(
-    (path: string) => setReady(phase === "scanning" && scan?.path === path ? null : path),
-    [phase, scan],
+    (path: string) => {
+      setSourceOpen(false);
+      if (phase === "start") return beginScan(path);
+      if (phase === "scanning" && scan?.path === path) return setReady(null);
+      const node = phase === "results" ? findPath(overview?.tree ?? null, path) : undefined;
+      if (node) {
+        setReady(null);
+        zoom(node.id);
+      } else setReady(path);
+    },
+    [phase, scan, overview, beginScan, zoom],
   );
 
   const ctx: Ctx = {
@@ -596,26 +683,136 @@ export default function App() {
               : { mode, items, done, failed, freed: report.freed, before },
           );
           setBasket((prev) => new Map([...prev].filter(([id]) => !gone.has(id))));
-          setDrawer("done");
+          setPanel("done");
           setConfirming(false);
           setSel(null);
           setHover(null);
           setVersion((v) => v + 1);
           refreshVolumes();
+          const root = scan?.path;
+          if (root && done.length)
+            nodeInfo(ROOT).then(
+              (i) =>
+                setScans((s) => {
+                  const prev = s.find((x) => x.path === root);
+                  return prev ? remember(s, { ...prev, size: i.size }) : s;
+                }),
+              fail,
+            );
         }, fail)
         .finally(() => setBusy(false));
     },
-    [busy, scanVolume, fail, refreshVolumes],
+    [busy, scanVolume, scan, fail, refreshVolumes],
   );
+
+  /* ---------- the menu bar item and the palette ---------- */
+
+  const menubarActionRef = useRef<(a: MenubarAction) => void>(() => undefined);
+  useEffect(() => {
+    menubarActionRef.current = (a) => {
+      if (a.action === "chooseFolder") scanFolder();
+      else if (a.action === "scan" && a.path) {
+        if (phase === "results" && basket.size > 0) setReady(a.path);
+        else if (!(phase === "scanning" && scan?.path === a.path)) beginScan(a.path);
+      }
+    };
+  });
+  useEffect(() => {
+    const off = onMenubarAction((a) => menubarActionRef.current(a));
+    const settingsOff = onOpenSettings(() => {
+      setPalette(null);
+      setSettingsOpen(true);
+    });
+    return () => {
+      off.then((f) => f(), fail);
+      settingsOff.then((f) => f(), fail);
+    };
+  }, [fail]);
+
+  const chooseMenubar = useCallback(
+    (d: MenubarDisplay) => {
+      setMenubar(d);
+      setMenubarPreference(d).catch(fail);
+    },
+    [fail],
+  );
+
+  const focusSearch = () => {
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".search input")?.focus());
+  };
+
+  const actions = (): Action[] => {
+    const out: Action[] = [];
+    for (const v of volumes)
+      out.push({
+        id: `v:${v.mountPoint}`,
+        group: "Scan",
+        title: v.name,
+        hint: `${sizeText(v.available)} free`,
+        run: () => pick(v.mountPoint),
+      });
+    for (const p of places) out.push({ id: `p:${p.path}`, group: "Scan", title: p.name, run: () => pick(p.path) });
+    out.push({ id: "choose", group: "Scan", title: "Choose folder…", hint: "⇧⌘O", run: scanFolder });
+    if (scan && phase !== "scanning")
+      out.push({
+        id: "rescan",
+        group: "Scan",
+        title: `Rescan ${scan.name}`,
+        hint: "⌘R",
+        run: () => beginScan(scan.path),
+      });
+    if (phase === "results") {
+      VIEW_KEYS.forEach((v, i) =>
+        out.push({
+          id: `view:${v}`,
+          group: "View",
+          title: VIEW_TITLES[v],
+          hint: `⌘${i + 1}`,
+          run: () => chooseView(v),
+        }),
+      );
+      out.push({ id: "files", group: "View", title: "Largest files", hint: "⌘4", run: toggleFiles });
+      out.push({ id: "find", group: "View", title: "Search", hint: "⌘F", run: focusSearch });
+      if (basket.size > 0)
+        out.push({ id: "review", group: "Basket", title: "Review", hint: "⇧⌘B", run: () => setPanel("review") });
+    }
+    out.push({
+      id: `theme:${SYSTEM_THEME}`,
+      group: "Theme",
+      title: "Match macOS",
+      hint: theme === SYSTEM_THEME ? "✓" : undefined,
+      run: () => setTheme(SYSTEM_THEME),
+    });
+    for (const t of THEMES)
+      out.push({
+        id: `theme:${t.id}`,
+        group: "Theme",
+        title: t.name,
+        hint: theme === t.id ? "✓" : undefined,
+        run: () => setTheme(t.id),
+      });
+    for (const d of Object.keys(MENUBAR_TITLES) as MenubarDisplay[])
+      out.push({
+        id: `menubar:${d}`,
+        group: "Menu bar",
+        title: MENUBAR_TITLES[d],
+        hint: menubar === d ? "✓" : undefined,
+        run: () => chooseMenubar(d),
+      });
+    out.push({ id: "settings", group: "leandisk", title: "Settings…", hint: "⌘,", run: () => setSettingsOpen(true) });
+    out.push({ id: "fda", group: "macOS", title: "Full Disk Access settings", run: openFda });
+    out.push({ id: "update", group: "leandisk", title: "Check for Updates…", run: () => run(checkForUpdates()) });
+    return out;
+  };
 
   /* ---------- keyboard ---------- */
 
   const navItems = useMemo((): Item[] => {
+    if (searching) return (results?.rows ?? []).map(toItem);
+    if (filesOnly) return (largestRows ?? []).map(toItem);
     if (view === "list") return listRows.map((r) => toItem(r.node));
-    if (view === "largest") return (largestRows ?? []).map(toItem);
-    if (view === "search") return (results?.rows ?? []).map(toItem);
     return (tree?.children ?? []).map(toItem);
-  }, [view, listRows, largestRows, results, tree]);
+  }, [searching, filesOnly, view, listRows, largestRows, results, tree]);
 
   const onKey = (e: KeyboardEvent) => {
     const cmd = e.metaKey;
@@ -627,35 +824,39 @@ export default function App() {
       if (answer) setAnswer(null);
       else if (restartAsk) setRestartAsk(restarting);
       else if (confirming) setConfirming(false);
+      else if (settingsOpen) setSettingsOpen(false);
+      else if (palette) setPalette(null);
+      else if (sourceOpen) setSourceOpen(false);
       else if (menu) setMenu(null);
       else if (fdaOpen) setFdaOpen(false);
-      else if (drawer) setDrawer(null);
+      else if (panel) setPanel(null);
       else if (ready) setReady(null);
       else if (query) typeQuery("");
+      else if (filesOnly) setFilesOnly(false);
       else setSel(null);
       return;
     }
-    if (confirming || answer || restartAsk) return;
-    if (cmd && k === "f") return (stop(), searchRef.current?.focus());
+    if (confirming || answer || restartAsk || settingsOpen) return;
+    if (cmd && k === "k") return (stop(), setPalette(palette ? null : actions()));
+    if (palette) return;
+    if (cmd && k === "f" && phase === "results") return (stop(), searchRef.current?.focus());
     if (cmd && e.shiftKey && k.toLowerCase() === "o") return (stop(), scanFolder());
-    if (cmd && e.shiftKey && k.toLowerCase() === "b") return (stop(), setDrawer(drawer ? null : "review"));
+    if (cmd && e.shiftKey && k.toLowerCase() === "b")
+      return (stop(), basket.size > 0 && setPanel(panel === "review" ? null : "review"));
     if (cmd && k === ".") return (stop(), phase === "scanning" && run(cancelScan()));
     if (cmd && k === "r" && !e.shiftKey) return (stop(), scan && phase !== "scanning" && beginScan(scan.path));
-    if (cmd && k === "Enter" && drawer === "review") return (stop(), remove("trash", basketItems));
-    if (cmd && e.altKey && k === "Backspace" && drawer === "review" && basketItems.length)
+    if (cmd && k === "Enter" && panel === "review") return (stop(), remove("trash", basketItems));
+    if (cmd && e.altKey && k === "Backspace" && panel === "review" && basketItems.length)
       return (stop(), setConfirming(true));
     if (ready) {
-      // A focused Scan or Cancel answers Enter itself; stopping the default here keeps Enter from
-      // clicking the sidebar row that kept focus after the pick.
-      const onSheet = e.target instanceof Element && e.target.closest(".sheet");
-      if (k === "Enter" && !cmd && !typing && !drawer && !onSheet) return (stop(), beginScan(ready));
+      // A focused Scan or Cancel answers Enter itself.
+      const onButton = e.target instanceof HTMLButtonElement;
+      if (k === "Enter" && !cmd && !typing && !onButton) return (stop(), beginScan(ready));
       return;
     }
     if (phase !== "results") return;
-    if (cmd && ["1", "2", "3", "4"].includes(k)) {
-      stop();
-      return chooseView((["sunburst", "treemap", "list", "largest"] as const)[Number(k) - 1]);
-    }
+    if (cmd && ["1", "2", "3"].includes(k)) return (stop(), chooseView(VIEW_KEYS[Number(k) - 1]));
+    if (cmd && k === "4") return (stop(), toggleFiles());
     if (cmd && k === "[") return (stop(), goBack());
     if (cmd && k === "]") return (stop(), goFwd());
     if (cmd && k === "ArrowUp") return (stop(), up());
@@ -665,7 +866,7 @@ export default function App() {
     if (cmd && !typing && e.shiftKey && k.toLowerCase() === "r" && real) return (stop(), run(reveal(real.path)));
     if (cmd && !typing && e.altKey && (k === "c" || k === "ç") && real)
       return (stop(), run(navigator.clipboard.writeText(real.path)));
-    if (typing || cmd) return;
+    if (typing || cmd || panel) return;
     if (k === "Backspace") return (stop(), up());
     if (k === "ArrowDown" || k === "ArrowUp") {
       stop();
@@ -674,7 +875,7 @@ export default function App() {
       if (navItems[next]) setSel(navItems[next]);
       return;
     }
-    if ((k === "ArrowRight" || k === "ArrowLeft") && view === "list" && target) {
+    if ((k === "ArrowRight" || k === "ArrowLeft") && view === "list" && !filesOnly && !searching && target) {
       const row = listRows.find((r) => r.node.id === target.id);
       if (row && row.node.kind === "dir" && row.node.childCount > 0 && row.open === (k === "ArrowLeft"))
         toggleOpen(row.node);
@@ -701,7 +902,7 @@ export default function App() {
     return () => window.removeEventListener("mousedown", close);
   }, [menu]);
 
-  /* ---------- the sheet ---------- */
+  /* ---------- the screen ---------- */
 
   const rootName = (i: NodeInfo) => (i.id === ROOT && scan ? scan.name : i.name);
   const named = (i: NodeInfo): NodeInfo => ({
@@ -710,7 +911,15 @@ export default function App() {
     ancestors: i.ancestors.map((c) => (c.id === ROOT && scan ? { ...c, name: scan.name } : c)),
   });
 
-  let sheet: ReactNode = null;
+  const unreadableCount = done?.errors ?? progress?.errors ?? 0;
+  const results$ = phase === "results" && !ready && info && tree && listTree;
+
+  let head: ReactNode = null;
+  let ribbon: ReactNode = null;
+  let content: ReactNode = null;
+  let crumbs: ReactNode = null;
+  let status: ReactNode = null;
+
   if (ready) {
     const name = nameOf(ready);
     const note =
@@ -719,7 +928,7 @@ export default function App() {
         : phase === "results" && scan
           ? `Scanning ${name} replaces the results for ${scan.name}${basket.size > 0 ? ` and empties the basket of ${plural(basket.size, "item")}` : ""}.`
           : null;
-    sheet = (
+    content = (
       <Ready
         name={name}
         path={ready}
@@ -731,215 +940,197 @@ export default function App() {
       />
     );
   } else if (phase === "start") {
-    sheet = (
+    content = (
       <Start
         volumes={volumes}
         places={places}
+        scans={scans}
+        dragging={dragging}
         fda={fda}
         error={notice}
         home={home}
         onScan={beginScan}
         onScanFolder={scanFolder}
-        openingFda={openingFda}
-        onOpenFda={openFda}
+        onFda={openFda}
       />
     );
+    status = <span className="hint">⌘K for every command</span>;
   } else if (phase === "scanning" && scan) {
-    sheet = (
+    ribbon = <ScanBar bytes={progress?.bytes ?? 0} used={scan.used} />;
+    content = (
       <Scanning
         name={scan.name}
         used={scan.used}
         started={scan.started}
         progress={progress}
-        unreadable={unreadable}
-        pal={pal}
-        home={home}
         onStop={() => run(cancelScan())}
         onWhy={() => setFdaOpen(true)}
       />
     );
-  } else if (info && tree) {
+  }
+
+  if (results$) {
     const shown = named(info);
-    const tabs = <Tabs view={view} searching={!!q} onView={chooseView} scannedAt={scannedAt} />;
-    const crumbs = <Crumbs info={shown} self={view === "largest" || view === "search"} onZoom={zoom} />;
-    const rootItem = toItem({ ...shown, name: shown.name });
-    const by = covered(info.path);
-    if (view === "search") {
+    crumbs = <Crumbs info={shown} self={filesOnly || searching} onZoom={zoom} />;
+    ribbon = <Ribbon ctx={ctx} tree={{ ...tree, name: shown.name }} />;
+    let left: ReactNode;
+    if (searching) {
       const rows = results?.rows ?? [];
       const addable = rows.filter((r) => !locked(r.path) && !covered(r.path));
-      sheet = (
+      left = (
         <>
-          {crumbs}
-          <Head
-            title={`“${q}”`}
-            size={results && results.total === rows.length ? rows.reduce((s, r) => s + r.size, 0) : undefined}
-            sub={
-              results
-                ? results.total > 0
-                  ? `${plural(results.total, "match", "matches")} in ${shown.name}`
-                  : `No matches in ${shown.name}`
-                : "Searching…"
-            }
-            acts={
-              <button
-                className="btn"
-                disabled={addable.length === 0}
-                onClick={() =>
-                  setBasket((b) => {
-                    const next = new Map(b);
-                    for (const r of addable) if (!coveredBy(r.path, next.values())) next.set(r.id, toItem(r));
-                    return next;
-                  })
-                }
-              >
-                {addable.length === 0 && (results?.rows.length ?? 0) > 0 ? (
-                  <>
-                    <Icon name="check" />
-                    All in basket
-                  </>
-                ) : (
-                  <>
-                    <Icon name="plus" />
-                    Add {formatCount(addable.length)} to basket
-                  </>
-                )}
-              </button>
+          <Figure
+            size={results ? plural(results.total, "match", "matches") : "Searching…"}
+            sub={results ? `for “${q}” in ${shown.name}` : undefined}
+          />
+          {addable.length > 0 ? (
+            <button
+              className="btn sm ghost"
+              onClick={() =>
+                setBasket((b) => {
+                  const next = new Map(b);
+                  for (const r of addable) if (!coveredBy(r.path, next.values())) next.set(r.id, toItem(r));
+                  return next;
+                })
+              }
+            >
+              <Icon name="plus" size={14} />
+              Add {formatCount(addable.length)}
+            </button>
+          ) : null}
+        </>
+      );
+      content =
+        results && results.total === 0 ? (
+          <div className="centre">
+            <p className="u">
+              Nothing in {shown.name} is named “{q}”. Search matches names and extensions, not file contents.
+            </p>
+          </div>
+        ) : (
+          <FileTable
+            ctx={ctx}
+            rows={rows}
+            query={q}
+            foot={
+              results && results.total > rows.length ? (
+                <span>{formatCount(results.total - rows.length)} more below</span>
+              ) : null
             }
           />
-          {tabs}
-          <div className="body col">
-            {results && results.total === 0 ? (
-              <div className="empty">
-                <p>
-                  Nothing in {shown.name} is named “{q}”. Search matches names and extensions, not file contents.
-                </p>
-                <button className="btn" onClick={() => typeQuery("")}>
-                  Clear search
-                </button>
-              </div>
-            ) : (
-              <FileTable
-                ctx={ctx}
-                rows={rows}
-                query={q}
-                foot={
-                  results && results.total > rows.length ? (
-                    <span>{formatCount(results.total - rows.length)} more below</span>
-                  ) : null
-                }
-              />
-            )}
+        );
+    } else if (filesOnly) {
+      left = (
+        <div className="seg" role="group" aria-label="File kind">
+          {(Object.keys(GROUPS) as Group[]).map((g) => (
+            <button key={g} aria-pressed={group === g} onClick={() => setGroup(g)}>
+              {GROUPS[g].label}
+            </button>
+          ))}
+        </div>
+      );
+      content = <FileTable ctx={ctx} rows={largestRows ?? []} />;
+    } else {
+      left = <Figure size={sizeText(info.size)} sub={plural(info.files, "file")} />;
+      const parent = shown.ancestors.length > 1 ? shown.ancestors[shown.ancestors.length - 2].name : null;
+      if (view === "list") content = <ListView ctx={ctx} tree={listTree} rows={listRows} onToggle={toggleOpen} />;
+      else if (view === "map") content = <TreemapView ctx={ctx} tree={tree} />;
+      else
+        content = (
+          <div className="split">
+            <SunburstView ctx={ctx} tree={{ ...tree, name: shown.name }} parent={parent} />
+            <ListView ctx={ctx} tree={listTree} rows={listRows} onToggle={toggleOpen} />
           </div>
+        );
+    }
+    head = (
+      <Head view={view} onView={chooseView} filesOnly={filesOnly} onFiles={toggleFiles} searching={searching}>
+        {left}
+      </Head>
+    );
+
+    if (sel) {
+      status = (
+        <>
+          <b>{sel.name}</b>
+          <span className="num">
+            <Size bytes={sel.size} />
+            {sel.kind === "dir" ? `, ${plural(sel.files, "file")}` : ""}
+          </span>
+          {sel.kind === "shared" ? null : <TailPath className="p" path={tilde(sel.path, home)} />}
         </>
       );
     } else {
       const outside = info.id === ROOT && scan?.used ? Math.max(scan.used - info.size, 0) : 0;
-      const sub = (
-        <>
-          {plural(info.files, "file")}
+      const time = scannedAt?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      status = (
+        <span className="hint">
+          {time ? `Scanned at ${time}` : ""}
           {scan?.used && outside > scan.used * OUTSIDE_NOTE_SHARE
-            ? `. ${sizeText(outside)} of the ${sizeText(scan.used)} in use sits outside the scan, in APFS snapshots, purgeable space and other volumes.`
-            : null}
-        </>
-      );
-      const acts =
-        info.id === ROOT ? null : (
-          <>
-            <button className="btn" onClick={() => run(reveal(info.path))}>
-              <Icon name="reveal" />
-              Reveal in Finder
-            </button>
-            {locked(info.path) ? null : (
-              <button className="btn" disabled={by !== undefined && by.id !== info.id} onClick={() => toggle(rootItem)}>
-                <Icon name={by ? "check" : "plus"} />
-                {by ? "In basket" : "Add folder to basket"}
-              </button>
-            )}
-          </>
-        );
-      sheet = (
-        <>
-          {crumbs}
-          {view === "largest" ? (
-            <Head title="Largest files" />
-          ) : (
-            <Head title={shown.name} size={info.size} sub={sub} acts={acts} />
-          )}
-          {tabs}
-          {view === "sunburst" ? <SunburstView ctx={ctx} tree={{ ...tree, name: shown.name }} info={shown} /> : null}
-          {view === "treemap" ? <TreemapView ctx={ctx} tree={tree} /> : null}
-          {view === "list" && listTree ? (
-            <ListView ctx={ctx} tree={listTree} rows={listRows} onToggle={toggleOpen} />
-          ) : null}
-          {view === "largest" ? (
-            <div className="body col">
-              <div className="toolbar">
-                <div className="seg" role="group" aria-label="File kind">
-                  {(Object.keys(GROUPS) as Group[]).map((g) => (
-                    <button key={g} aria-pressed={group === g} onClick={() => setGroup(g)}>
-                      {GROUPS[g].label}
-                    </button>
-                  ))}
-                </div>
-                <span className="r">
-                  {largestRows
-                    ? `${formatCount(largestRows.length)} largest of ${plural(info.files, "file")}, ${sizeText(largestRows.reduce((s, r) => s + r.size, 0))}`
-                    : ""}
-                </span>
-              </div>
-              <FileTable ctx={ctx} rows={largestRows ?? []} />
-            </div>
-          ) : null}
-        </>
+            ? `. ${sizeText(outside)} sits outside the scan, in APFS snapshots, purgeable space and other volumes.`
+            : ""}
+        </span>
       );
     }
+    if (panel === "review")
+      content = (
+        <Review
+          items={basketItems}
+          total={basketSize}
+          volume={scanVolume}
+          busy={busy}
+          home={home}
+          onRemove={toggle}
+          onClose={() => setPanel(null)}
+          onTrash={() => remove("trash", basketItems)}
+          onDelete={() => setConfirming(true)}
+        />
+      );
+    if (panel === "done" && lastRun)
+      content = (
+        <Done
+          run={lastRun}
+          volume={scanVolume}
+          busy={busy}
+          home={home}
+          onRetry={(item) => remove(lastRun.mode, [item], true)}
+          onReveal={(path) => run(reveal(path))}
+          onOpenTrash={() => run(openPath(`${home}/.Trash`))}
+          onClose={() => {
+            setPanel(null);
+            setLastRun(null);
+          }}
+        />
+      );
   }
 
-  const unreadableCount = done?.errors ?? progress?.errors ?? 0;
   const menuItem = menu?.item;
   const menuCover = menuItem ? covered(menuItem.path) : undefined;
+  const warn = (phase === "results" && unreadableCount > 0) || fda === "denied";
 
   return (
-    <div className="win">
-      <div className="drag" data-tauri-drag-region />
-      <Sidebar
-        volumes={volumes}
-        places={places}
-        current={ready ?? (phase === "results" ? (info?.path ?? null) : null)}
-        scanning={phase === "scanning" ? (scan?.path ?? null) : null}
-        basketVolume={scanVolume?.mountPoint ?? null}
-        basketSize={basketSize}
-        placeSize={(path) => (overview ? findPath(overview.tree, path)?.size : undefined)}
-        onPick={pick}
-        onOpen={openPathAt}
-        onScanFolder={scanFolder}
-        unreadable={phase === "results" ? unreadableCount : 0}
-        fda={fda}
-        onWhy={() => setFdaOpen(true)}
-        theme={theme}
-        onTheme={setTheme}
-      />
+    <div className="win" ref={winRef}>
       <TitleBar
-        canBack={back.length > 0}
-        canFwd={fwd.length > 0}
-        onBack={goBack}
-        onFwd={goFwd}
+        source={scan && phase !== "start" ? { name: scan.name, free: scanVolume?.available ?? null } : null}
+        sourceOpen={sourceOpen}
+        onSource={() => setSourceOpen((o) => !o)}
+        crumbs={crumbs}
         query={query}
         onQuery={typeQuery}
         searchRef={searchRef}
-        searchable={phase === "results" && !ready}
-        canRescan={!!scan && phase !== "scanning"}
-        onRescan={() => scan && beginScan(scan.path)}
-        basketCount={basket.size}
-        basketSize={basketSize}
-        onBasket={() => setDrawer(drawer ? null : "review")}
+        searchable={!!results$}
+        warn={warn}
+        onWarn={() => setFdaOpen((o) => !o)}
         update={update}
         onDownload={startDownload}
         onRestart={askRestart}
       />
-      <main className="sheet">
+      {head}
+      {ribbon}
+      <main className="content">
+        {dragging && phase !== "start" ? <div className="drop-over">Drop to scan this folder</div> : null}
         {notice && phase !== "start" ? (
-          <div className="notice neg" role="alert" style={{ marginBottom: "var(--s3)" }}>
+          <div className="notice neg" role="alert">
             <Icon name="warn" size={14} />
             <p>{notice}</p>
             <button className="btn sm" onClick={() => setNotice(null)}>
@@ -947,9 +1138,35 @@ export default function App() {
             </button>
           </div>
         ) : null}
-        {sheet}
+        {content}
       </main>
+      <Footer
+        status={status}
+        count={basket.size}
+        size={basketSize}
+        freeAfter={scanVolume ? scanVolume.available + basketSize : null}
+        reviewing={panel === "review"}
+        onReview={() => setPanel(panel === "review" ? null : "review")}
+        onSettings={() => {
+          setPalette(null);
+          setSettingsOpen(true);
+        }}
+      />
 
+      {sourceOpen ? (
+        <SourceMenu
+          volumes={volumes}
+          places={places}
+          home={home}
+          current={scan?.path ?? null}
+          canRescan={!!scan && phase !== "scanning"}
+          onPick={pick}
+          onChoose={scanFolder}
+          onRescan={() => scan && beginScan(scan.path)}
+          onClose={() => setSourceOpen(false)}
+        />
+      ) : null}
+      {palette ? <Palette actions={palette} onClose={() => setPalette(null)} /> : null}
       {hover?.x !== undefined && hover.y !== undefined && !menu ? (
         <Tip item={hover.item} x={hover.x} y={hover.y} home={home} />
       ) : null}
@@ -980,34 +1197,6 @@ export default function App() {
           }}
         />
       ) : null}
-      {drawer === "review" ? (
-        <Review
-          items={basketItems}
-          total={basketSize}
-          volume={scanVolume}
-          busy={busy}
-          home={home}
-          onRemove={toggle}
-          onClose={() => setDrawer(null)}
-          onTrash={() => remove("trash", basketItems)}
-          onDelete={() => setConfirming(true)}
-        />
-      ) : null}
-      {drawer === "done" && lastRun ? (
-        <Done
-          run={lastRun}
-          volume={scanVolume}
-          busy={busy}
-          home={home}
-          onRetry={(item) => remove(lastRun.mode, [item], true)}
-          onReveal={(path) => run(reveal(path))}
-          onOpenTrash={() => run(openPath(`${home}/.Trash`))}
-          onClose={() => {
-            setDrawer(null);
-            setLastRun(null);
-          }}
-        />
-      ) : null}
       {confirming ? (
         <ConfirmDelete
           items={basketItems}
@@ -1031,6 +1220,19 @@ export default function App() {
           onDownload={startDownload}
           onRestart={askRestart}
           onReleasePage={(url) => run(openPath(url))}
+        />
+      ) : null}
+      {settingsOpen ? (
+        <SettingsSheet
+          theme={theme}
+          onTheme={setTheme}
+          menubar={menubar ?? "freeSpace"}
+          onMenubar={chooseMenubar}
+          onCheck={() => run(checkForUpdates())}
+          fda={fda}
+          onFda={openFda}
+          onClose={() => setSettingsOpen(false)}
+          fail={fail}
         />
       ) : null}
       {fdaOpen ? (

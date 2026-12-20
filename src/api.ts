@@ -1,6 +1,7 @@
 // Typed wrappers for the Rust commands and events. Shapes mirror src-tauri/src (camelCase JSON).
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
 /** "shared" is the blocks a clone family shares, not a path: it cannot be revealed, opened or deleted. */
@@ -134,6 +135,10 @@ export const quickPlaces = () => invoke<Place[]>("quick_places");
 /** The folder the user picked, or null when they closed the panel. */
 export const chooseFolder = () => open({ directory: true, multiple: false });
 
+/** Files and folders dragged from Finder over the window; `drop` carries the paths to scan. */
+export const onDragDrop = (handler: (e: DragDropEvent) => void): Promise<UnlistenFn> =>
+  getCurrentWebview().onDragDropEvent((e) => handler(e.payload));
+
 /** Returns the scan's generation; events from older scans carry a smaller one. */
 export const startScan = (path: string) => invoke<number>("start_scan", { path });
 export const cancelScan = () => invoke<void>("cancel_scan");
@@ -190,6 +195,37 @@ export const restartToUpdate = () => invoke<void>("restart_to_update");
 /** Every status change: drives the title-bar chip. */
 export const onUpdateState = (handler: (s: UpdateStatus) => void): Promise<UnlistenFn> =>
   listen<UpdateStatus>("update-state", (e) => handler(e.payload));
+/** Mirrors `Display` in src-tauri/src/menubar.rs: what the menu bar item shows. */
+export type MenubarDisplay = "freeSpace" | "iconOnly" | "hidden";
+
+/** Mirrors `MenubarAction` in src-tauri/src/menubar.rs: a menu bar menu item that needs the window. */
+export interface MenubarAction {
+  action: "open" | "scan" | "chooseFolder";
+  path?: string | null;
+}
+
+export const menubarPreference = () => invoke<MenubarDisplay>("menubar_preference");
+export const setMenubarPreference = (display: MenubarDisplay) => invoke<void>("set_menubar_preference", { display });
+export const onMenubarChanged = (handler: (d: MenubarDisplay) => void): Promise<UnlistenFn> =>
+  listen<MenubarDisplay>("menubar-changed", (e) => handler(e.payload));
+export const onMenubarAction = (handler: (a: MenubarAction) => void): Promise<UnlistenFn> =>
+  listen<MenubarAction>("menubar-action", (e) => handler(e.payload));
+
+/** Mirrors `Snapshot` in src-tauri/src/settings.rs: what the Settings panel shows. */
+export interface Settings {
+  menubar: MenubarDisplay;
+  keepRunning: boolean;
+  openAtLogin: boolean;
+  checkAutomatically: boolean;
+  version: string;
+}
+/** Mirrors `Switch` in src-tauri/src/settings.rs. */
+export type SettingSwitch = "keepRunning" | "openAtLogin" | "checkAutomatically";
+export const settings = () => invoke<Settings>("settings");
+export const setSetting = (name: SettingSwitch, on: boolean) => invoke<void>("set_setting", { switch: name, on });
+/** Settings… from the app menu or the menu bar item. */
+export const onOpenSettings = (handler: () => void): Promise<UnlistenFn> => listen("open-settings", () => handler());
+
 /** A result the user is owed a dialog for: a manual check's outcome, or a failed download or install. */
 export const onUpdateAnswer = (handler: (s: UpdateStatus) => void): Promise<UnlistenFn> =>
   listen<UpdateStatus>("update-answer", (e) => handler(e.payload));

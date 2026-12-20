@@ -75,7 +75,27 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   chev: <path d="M6 4l4 4-4 4" />,
+  down2: <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />,
+  list: <path d="M2.5 4h11M2.5 8h7.5M2.5 12h4.5" />,
+  map: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.2" />
+      <path d="M9 2.5v11M9 8h5" />
+    </>
+  ),
+  rings: (
+    <>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M8 2.5A5.5 5.5 0 1 1 2.5 8" />
+    </>
+  ),
   warn: <path d="M8 2.5 14 13H2zM8 6.5v3M8 11.3v.01" />,
+  gear: (
+    <>
+      <path d="M6.53 3.33 6.93 1.6h2.14l.4 1.73a4.9 4.9 0 0 1 .8.33l1.51-.95 1.51 1.51-.95 1.51a4.9 4.9 0 0 1 .33.8l1.73.4v2.14l-1.73.4a4.9 4.9 0 0 1-.33.8l.95 1.51-1.51 1.51-1.51-.95a4.9 4.9 0 0 1-.8.33l-.4 1.73H6.93l-.4-1.73a4.9 4.9 0 0 1-.8-.33l-1.51.95-1.51-1.51.95-1.51a4.9 4.9 0 0 1-.33-.8L1.6 9.07V6.93l1.73-.4a4.9 4.9 0 0 1 .33-.8l-.95-1.51 1.51-1.51 1.51.95a4.9 4.9 0 0 1 .8-.33z" />
+      <circle cx="8" cy="8" r="1.9" />
+    </>
+  ),
   info: (
     <>
       <circle cx="8" cy="8" r="6" />
@@ -105,23 +125,6 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   );
 }
 
-export function Mark() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="2.4" fill="var(--accent)" />
-      <path d="M8 3.2A4.8 4.8 0 0 1 12.8 8" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />
-      <path
-        d="M8 0.9A7.1 7.1 0 0 1 15.1 8 7.1 7.1 0 0 1 11.6 14.1"
-        stroke="var(--accent)"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        opacity=".55"
-      />
-    </svg>
-  );
-}
-
-/** A size as figure and muted unit. */
 /**
  * A volume's capacity: its own used space, then what the other volumes of its APFS container use
  * (they share the free space), then free. `basket` marks the end of the used part it would free.
@@ -140,6 +143,7 @@ export function Capacity({ volume: v, basket = 0 }: { volume: Volume; basket?: n
   );
 }
 
+/** A size as figure and muted unit. */
 export function Size({ bytes }: { bytes: number }) {
   const [v, u] = sizeParts(bytes);
   return (

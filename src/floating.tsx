@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { FullDiskAccess, Ineligibility, Unreadable, UpdateStatus, Volume } from "./api";
 import { formatCount, plural, sizeText } from "./format";
 import { SHARED_NOTE, parentPath, tilde, type Item } from "./tree";
@@ -24,10 +24,23 @@ function useClamped(x: number, y: number, gap: number) {
   return [ref, pos] as const;
 }
 
+/** The first tooltip waits this long; while the pointer moves between targets the next ones show at once. */
+const TIP_DELAY_MS = 500;
+const TIP_WARM_MS = 300;
+let tipWarmUntil = 0;
+
 export function Tip({ item, x, y, home }: { item: Item; x: number; y: number; home: string }) {
   const [ref, pos] = useClamped(x, y, TIP_GAP);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setShown(true), performance.now() < tipWarmUntil ? 0 : TIP_DELAY_MS);
+    return () => {
+      clearTimeout(t);
+      tipWarmUntil = performance.now() + TIP_WARM_MS;
+    };
+  }, []);
   return (
-    <div className="tip" ref={ref} style={pos} role="tooltip">
+    <div className={shown ? "tip" : "tip wait"} ref={ref} style={pos} role="tooltip">
       <div className="n">{item.name}</div>
       <div className="l">
         {sizeText(item.size)}
@@ -105,10 +118,10 @@ export function Review(props: {
   const v = props.volume;
   const empty = props.items.length === 0;
   return (
-    <aside className="drawer" aria-label="Basket">
+    <section className="panel" aria-label="Basket">
       <div className="dh">
         <h2>Basket</h2>
-        <button className="ibtn" aria-label="Close basket" onClick={props.onClose}>
+        <button className="ibtn" aria-label="Back to the folder" title="Back (Esc)" onClick={props.onClose}>
           <Icon name="x" />
         </button>
       </div>
@@ -162,7 +175,7 @@ export function Review(props: {
           <kbd>⌘↩</kbd>
         </button>
       </div>
-    </aside>
+    </section>
   );
 }
 
@@ -189,7 +202,7 @@ export function Done(props: {
   const { run, volume: v } = props;
   const trash = run.mode === "trash";
   return (
-    <aside className="drawer" aria-label={trash ? "Moved to Trash" : "Deleted"}>
+    <section className="panel" aria-label={trash ? "Moved to Trash" : "Deleted"}>
       <div className="dh">
         <h2>{trash ? "Moved to Trash" : "Deleted"}</h2>
         <button className="ibtn" aria-label="Close" onClick={props.onClose}>
@@ -278,7 +291,7 @@ export function Done(props: {
           Done
         </button>
       </div>
-    </aside>
+    </section>
   );
 }
 
@@ -359,11 +372,15 @@ export function FdaPop(props: {
   const granted = props.fda === "granted";
   return (
     <div className="pop" role="dialog" aria-labelledby="fda-t">
-      <h2 id="fda-t">{plural(props.count, "item")} couldn’t be read</h2>
+      <h2 id="fda-t">
+        {props.count > 0 ? `${plural(props.count, "item")} couldn’t be read` : "Full Disk Access is off"}
+      </h2>
       <p>
-        {granted
-          ? "leandisk has Full Disk Access, so macOS refused these for another reason. Their sizes are missing from the map."
-          : "macOS keeps these folders private until leandisk has Full Disk Access, so their sizes are missing from the map."}
+        {props.count === 0
+          ? "macOS keeps some folders private until leandisk has Full Disk Access, so a scan would miss their sizes."
+          : granted
+            ? "leandisk has Full Disk Access, so macOS refused these for another reason. Their sizes are missing from the map."
+            : "macOS keeps these folders private until leandisk has Full Disk Access, so their sizes are missing from the map."}
       </p>
       {props.unreadable.length > 0 ? (
         <div className="paths">

@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::access::{self, FullDiskAccess};
 use crate::error::{Error, Result};
+use crate::menubar::{self, Display};
 use crate::scan::{self, Progress, Unreadable};
 use crate::tree::{FileRow, Kind, NodeInfo, NodeView, SearchResult, Tree};
 use crate::volumes::{self, Place, Volume};
@@ -228,6 +229,7 @@ fn run_scan(app: AppHandle, generation: u64, path: PathBuf, progress: Arc<Progre
             error,
         },
     );
+    menubar::refresh(&app);
 }
 
 #[tauri::command]
@@ -317,12 +319,27 @@ pub async fn full_disk_access() -> Result<FullDiskAccess> {
 
 #[tauri::command]
 pub async fn delete_items(
+    app: AppHandle,
     state: State<'_, AppState>,
     ids: Vec<u32>,
     permanent: bool,
 ) -> Result<DeleteReport> {
     let tree = state.tree.clone();
-    off_main(move || delete_from(&tree, &ids, permanent)).await
+    let report = off_main(move || delete_from(&tree, &ids, permanent)).await;
+    tauri::async_runtime::spawn_blocking(move || menubar::refresh(&app));
+    report
+}
+
+#[tauri::command]
+pub fn menubar_preference(app: AppHandle) -> Display {
+    menubar::display(&app)
+}
+
+/// Saves and applies the menu bar display, then sends `menubar-changed`; the way back once the
+/// item is hidden.
+#[tauri::command]
+pub async fn set_menubar_preference(app: AppHandle, display: Display) -> Result<()> {
+    off_main(move || menubar::set_display(&app, display)).await
 }
 
 /// Deletes the basket and drops what went from the tree, unless a newer scan replaced it meanwhile.
