@@ -1,6 +1,6 @@
 # 008: One module may be unsafe: the APFS attributes
 
-Status: Accepted
+Status: Accepted. Amended by 021 and 022
 
 ## Decision
 

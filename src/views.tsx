@@ -51,10 +51,13 @@ type Travel<G> = { kind: "in"; from: G } | { kind: "out"; to: G } | { kind: "jum
 
 /**
  * Remembers what a view drew last, keyed by node id, and on a new root works out where the new root
- * came from. `null` means no animation: the same root, the first draw, or a held key.
+ * came from. `null` means the new root is shown at rest: a held key.
+ * A running animation outlives redraws of the same root, which every mouse move over a chart causes:
+ * stopping it there would leave the view half way.
  */
 function useTravel<G>(rootId: number, drawn: Map<number, G>, run: (t: Travel<G>) => void | (() => void)) {
   const last = useRef<{ root: number; drawn: Map<number, G> } | null>(null);
+  const stop = useRef<(() => void) | void>(undefined);
   const runRef = useRef(run);
   useLayoutEffect(() => {
     runRef.current = run;
@@ -62,13 +65,19 @@ function useTravel<G>(rootId: number, drawn: Map<number, G>, run: (t: Travel<G>)
   useLayoutEffect(() => {
     const prev = last.current;
     last.current = { root: rootId, drawn };
-    if (!prev || prev.root === rootId || !navAnimates()) return;
+    if (!prev || prev.root === rootId) return;
+    stop.current?.();
+    if (!navAnimates()) {
+      stop.current = runRef.current(null);
+      return;
+    }
     const from = prev.drawn.get(rootId);
     const to = drawn.get(prev.root);
-    return runRef.current(
+    stop.current = runRef.current(
       from !== undefined ? { kind: "in", from } : to !== undefined ? { kind: "out", to } : { kind: "jump" },
     );
   }, [rootId, drawn]);
+  useLayoutEffect(() => () => stop.current?.(), []);
 }
 
 function crossfade(el: Element | null, dur: number) {
@@ -233,6 +242,11 @@ interface Arc {
   fill: string;
 }
 
+function restPath(g: Arc): string {
+  const r0 = R0 + (g.ring - 1) * RW;
+  return arcPath(g.a0, g.a1, r0, r0 + RW);
+}
+
 const clampAngle = (a: number) => Math.min(Math.max(a, 0), TAU);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -287,15 +301,24 @@ export function SunburstView({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; par
 
   const drawn = useMemo(() => new Map(arcs.flatMap((g) => (g.node ? [[g.node.id, g] as const] : []))), [arcs]);
 
+  const shown = useRef(arcs);
+  useLayoutEffect(() => {
+    shown.current = arcs;
+  }, [arcs]);
+
   useTravel(tree.id, drawn, (t) => {
-    if (!t) return;
-    if (t.kind === "jump" || reduced()) return crossfade(group.current, token("--dur-zoom"));
+    if (!t || t.kind === "jump" || reduced()) {
+      // A zoom stopped half way leaves its last frame on the arcs this root shares with the one before.
+      for (const g of arcs) paths.current.get(g.key)?.setAttribute("d", restPath(g));
+      if (t) crossfade(group.current, token("--dur-zoom"));
+      return;
+    }
     const z = t.kind === "in" ? t.from : t.to;
     const span = Math.max(z.a1 - z.a0, 1e-4);
     // The d3 zoomable sunburst: angles map from the clicked arc's span to the full circle, and rings
     // shift by the arc's depth, so the new centre grows out of the arc that was clicked.
     const draw = (p: number) => {
-      for (const g of arcs) {
+      for (const g of shown.current) {
         const el = paths.current.get(g.key);
         if (!el) continue;
         const r0 = R0 + (g.ring - 1) * RW;
@@ -329,7 +352,6 @@ export function SunburstView({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; par
         </defs>
         <g ref={group}>
           {arcs.map((g) => {
-            const r0 = R0 + (g.ring - 1) * RW;
             const n = g.node;
             const item = n ? toItem(n) : null;
             return (
@@ -340,7 +362,7 @@ export function SunburstView({ ctx, tree, parent }: { ctx: Ctx; tree: VNode; par
                   else paths.current.delete(g.key);
                 }}
                 className={n && (ctx.hoverId === n.id || ctx.sel?.id === n.id) ? "arc hl" : "arc"}
-                d={arcPath(g.a0, g.a1, r0, r0 + RW)}
+                d={restPath(g)}
                 fill={g.fill}
                 onClick={n && item ? () => (zoomable(n) ? ctx.zoom(n.id) : ctx.select(item)) : undefined}
                 {...(item ? pointer(ctx, item) : {})}

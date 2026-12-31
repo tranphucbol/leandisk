@@ -1,13 +1,19 @@
 pub mod access;
-// The one module with `unsafe`: two libc calls for APFS sizes (decision 008).
+// libc calls for folder listings and APFS sizes (decisions 008, 021).
 #[expect(unsafe_code)]
 pub mod apfs;
+// One call, to map the scan's file into memory (decision 022).
+#[expect(unsafe_code)]
+mod arena;
+pub mod builds;
 pub mod commands;
+pub mod docker;
 pub mod error;
 pub mod menubar;
 pub mod scan;
 pub mod settings;
 pub mod tree;
+pub mod trees;
 pub mod update;
 pub mod volumes;
 
@@ -50,6 +56,7 @@ pub fn run() {
             commands::quick_places,
             commands::start_scan,
             commands::cancel_scan,
+            commands::show_scan,
             commands::node_view,
             commands::node_info,
             commands::largest_files,
@@ -58,6 +65,9 @@ pub fn run() {
             commands::open_path,
             commands::open_full_disk_access_settings,
             commands::full_disk_access,
+            commands::build_files,
+            commands::docker_usage,
+            commands::docker_remove,
             commands::delete_items,
             commands::menubar_preference,
             commands::set_menubar_preference,

@@ -180,6 +180,31 @@ export function placeIcon(name: string): IconName {
   return map[name] ?? "folder";
 }
 
+/** A bar that fills to `share`, or sweeps while the end is unknown. */
+export function ProgressBar({ share, label }: { share: number | null; label: string }) {
+  return (
+    <div
+      className={share === null ? "ribbon scan open" : "ribbon scan"}
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={share === null ? undefined : Math.round(share * 100)}
+    >
+      <i style={share === null ? undefined : { transform: `scaleX(${share})` }} />
+    </div>
+  );
+}
+
+/** Stands where a list will be while it is read. */
+export function Working({ label, share, note }: { label: string; share: number | null; note?: string }) {
+  return (
+    <div className="centre working">
+      <p role="status">{label}</p>
+      <ProgressBar share={share} label={label} />
+      {note ? <p className="u num">{note}</p> : null}
+    </div>
+  );
+}
+
 let measurer: CanvasRenderingContext2D | null = null;
 
 function width(text: string, font: string): number {

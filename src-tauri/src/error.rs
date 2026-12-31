@@ -4,6 +4,8 @@ use serde::{Serialize, Serializer};
 pub enum Error {
     #[error("No scan has finished yet")]
     NoScan,
+    #[error("That scan is no longer kept")]
+    NotKept,
     #[error("Item {0} is not part of the current scan")]
     NotFound(u32),
     #[error("{0}")]

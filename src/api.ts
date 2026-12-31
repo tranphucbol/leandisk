@@ -131,6 +131,8 @@ export interface ScanDone {
   unreadable: Unreadable[];
   elapsedMs: number;
   cancelled: boolean;
+  /** Generations of the earlier scans `showScan` can still show. */
+  kept: number[];
   error?: string;
 }
 
@@ -150,6 +152,11 @@ export const onDragDrop = (handler: (e: DragDropEvent) => void): Promise<Unliste
 /** Returns the scan's generation; events from older scans carry a smaller one. */
 export const startScan = (path: string) => invoke<number>("start_scan", { path });
 export const cancelScan = () => invoke<void>("cancel_scan");
+/**
+ * Goes back to an earlier scan by the generation its `scan-done` carried, and stops one that runs.
+ * Rejects when that scan is no longer kept. Returns a generation as `startScan` does.
+ */
+export const showScan = (generation: number) => invoke<number>("show_scan", { generation });
 
 /** Children smaller than `minFraction` of the node, or past `cap`, fold into `rest`. */
 export const nodeView = (id: number, depth: number, minFraction: number, cap: number) =>
@@ -169,12 +176,89 @@ export type FullDiskAccess = "granted" | "denied" | "unknown";
 /** Checks now, so call it at start and when the window regains focus after System Settings. */
 export const fullDiskAccess = () => invoke<FullDiskAccess>("full_disk_access");
 
-/** Moves the basket to the Trash, or deletes it for good when `permanent`. */
-export const deleteItems = (ids: number[], permanent: boolean) =>
-  invoke<DeleteReport>("delete_items", { ids, permanent });
+/** Why a cache is left out of its group's button. Mirrors `Caution` in src-tauri/src/builds.rs. */
+export type Caution = "mavenLocal" | "browsers";
+
+/** Mirrors `BuildFile` in src-tauri/src/builds.rs: a folder a tool made and can make again. */
+export interface BuildFile {
+  row: FileRow;
+  /** The project's folder name, after its repository's when it is not the repository; or the cache's. */
+  title: string;
+  /** Milliseconds since 1970 of the project's last activity; caches have none. */
+  activeAt: number | null;
+  idle: boolean;
+  /** The program running from this folder now, which locks it. */
+  usedBy: string | null;
+  caution: Caution | null;
+  /** Versions in the Maven repository that were installed on this Mac. */
+  localOnly: number | null;
+}
+
+export interface BuildFiles {
+  projects: BuildFile[];
+  caches: BuildFile[];
+  /** False when macOS has no git, without which no project folder can be confirmed. */
+  git: boolean;
+}
+
+export type DockerKind = "buildCache" | "image" | "volume" | "container";
+
+/** Mirrors `DockerItem` in src-tauri/src/docker.rs; sent back whole to remove it. */
+export interface DockerItem {
+  kind: DockerKind;
+  id: string;
+  title: string;
+  tags: string[];
+  /** Seconds for an image, a date for a volume, Docker's status text for a container. */
+  created: string;
+  /** What removing it alone frees. */
+  size: number;
+  /** A volume Docker named itself. */
+  unnamed: boolean;
+  /** The database whose files a volume holds, when they could be read. */
+  database: string | null;
+}
+
+export type DockerUsage = { state: "absent" } | { state: "stopped" } | { state: "ready"; items: DockerItem[] };
+
+/** Items dealt with so far, deleted or refused; the one after them is being deleted. */
+export interface DockerStep {
+  done: number;
+  total: number;
+}
+
+export interface DockerReport {
+  deleted: DockerItem[];
+  failed: { item: DockerItem; error: string }[];
+  freed: number;
+}
+
+/** Folders checked so far, of those whose names suggest a tool made them. */
+export interface CheckStep {
+  done: number;
+  total: number;
+}
+
+/** What tools can make again in the whole scan; it runs git, so it takes a few seconds. */
+export const buildFiles = () => invoke<BuildFiles>("build_files");
+/** What Docker holds that no container uses. Changes nothing. */
+export const dockerUsage = () => invoke<DockerUsage>("docker_usage");
+/** Deletes through Docker, for good: Docker has no Trash. */
+export const dockerRemove = (items: DockerItem[]) => invoke<DockerReport>("docker_remove", { items });
+/** Arrives before each item `dockerRemove` deletes, and once after the last. */
+export const onDockerProgress = (handler: (s: DockerStep) => void): Promise<UnlistenFn> =>
+  listen<DockerStep>("docker-progress", (e) => handler(e.payload));
+
+/** Moves the basket of the scan shown to the Trash, or deletes it for good when `permanent`. */
+export const deleteItems = (generation: number, ids: number[], permanent: boolean) =>
+  invoke<DeleteReport>("delete_items", { generation, ids, permanent });
 /** Arrives while `deleteItems` runs; a delete that ends quickly sends none. */
 export const onDeleteProgress = (handler: (p: DeleteProgress) => void): Promise<UnlistenFn> =>
   listen<DeleteProgress>("delete-progress", (e) => handler(e.payload));
+
+/** Arrives while `buildFiles` runs. */
+export const onBuildFilesProgress = (handler: (s: CheckStep) => void): Promise<UnlistenFn> =>
+  listen<CheckStep>("build-files-progress", (e) => handler(e.payload));
 
 export const onScanProgress = (handler: (p: ScanProgress) => void): Promise<UnlistenFn> =>
   listen<ScanProgress>("scan-progress", (e) => handler(e.payload));

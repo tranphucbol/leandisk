@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use leandisk_lib::commands::{DeleteProgress, delete_from};
 use leandisk_lib::scan::{Progress, scan};
 use leandisk_lib::tree::Tree;
+use leandisk_lib::trees::Trees;
 use parking_lot::RwLock;
 
 const FILE_BYTES: usize = 3_000_000;
@@ -33,7 +34,7 @@ fn main() {
     println!("made     {}", basket.display());
 
     let scanned = scan(&parent, &Progress::default()).expect("scan the throwaway folder");
-    let tree = Tree::from_built(1, scanned.root, scanned.built, scanned.nodes);
+    let tree = Tree::new(1, scanned.root, scanned.arena);
     let id = (0..tree.node_count() as u32)
         .find(|&id| {
             tree.path(id)
@@ -41,10 +42,14 @@ fn main() {
                 .is_some_and(|n| n == name.as_str())
         })
         .expect("basket folder in the tree");
-    let shared = Arc::new(RwLock::new(Some(tree)));
+    let shared = {
+        let mut trees = Trees::default();
+        trees.add(tree);
+        Arc::new(RwLock::new(trees))
+    };
 
     let report =
-        delete_from(&shared, &[id], false, &DeleteProgress::default()).expect("delete_from");
+        delete_from(&shared, 1, &[id], false, &DeleteProgress::default()).expect("delete_from");
     println!(
         "report   deleted {:?}, failed {:?}, freed {} bytes",
         report.deleted, report.failed, report.freed

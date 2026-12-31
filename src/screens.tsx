@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import type { AccessGap } from "./access";
 import type { FullDiskAccess, Place, ScanProgress, Volume } from "./api";
 import { ago, clock, formatCount, plural, sizeText } from "./format";
 import { MAX_RECENT, type LastScan } from "./recent";
 import { baseName, tilde } from "./tree";
-import { Capacity, Icon, Size, TailPath, placeIcon } from "./ui";
+import { Capacity, Icon, ProgressBar, Size, TailPath, placeIcon } from "./ui";
 
 const ELAPSED_TICK_MS = 1000;
 const AGE_TICK_MS = 60_000;
@@ -33,7 +34,7 @@ export function Start(props: {
   fda: FullDiskAccess;
   error: string | null;
   home: string;
-  onScan: (path: string) => void;
+  onPick: (path: string) => void;
   onScanFolder: () => void;
   onFda: () => void;
 }) {
@@ -55,7 +56,7 @@ export function Start(props: {
       ) : null}
       <div className="pick" role="list">
         {props.volumes.map((v) => (
-          <button className="vrow" role="listitem" key={v.mountPoint} onClick={() => props.onScan(v.mountPoint)}>
+          <button className="vrow" role="listitem" key={v.mountPoint} onClick={() => props.onPick(v.mountPoint)}>
             <Icon name={v.isRemovable ? "eject" : "drive"} />
             <span className="nm">
               <span className="t">
@@ -75,7 +76,7 @@ export function Start(props: {
       </div>
       <div className="pick places" role="list">
         {props.places.map((p) => (
-          <button className="prow" role="listitem" key={p.path} onClick={() => props.onScan(p.path)}>
+          <button className="prow" role="listitem" key={p.path} onClick={() => props.onPick(p.path)}>
             <Icon name={placeIcon(p.name)} size={14} />
             <span className="nm">{p.name}</span>
             <span className="p">{tilde(p.path, props.home)}</span>
@@ -83,7 +84,7 @@ export function Start(props: {
           </button>
         ))}
         {recent.map((s) => (
-          <button className="prow" role="listitem" key={s.path} onClick={() => props.onScan(s.path)}>
+          <button className="prow" role="listitem" key={s.path} onClick={() => props.onPick(s.path)}>
             <Icon name="folder" size={14} />
             <span className="nm">{baseName(s.path)}</span>
             <span className="p">{tilde(s.path, props.home)}</span>
@@ -113,15 +114,53 @@ export function Start(props: {
   );
 }
 
-/** A disk or place picked from the source menu while results or a scan are on screen. */
+function listed(names: string[]): string {
+  return names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Said before the scan, so the popups macOS puts up during it come as no surprise. */
+function AccessNote({ gap }: { gap: AccessGap }) {
+  const only = gap.asked.length === 1 ? gap.asked[0] : null;
+  if (!gap.asked.length)
+    return (
+      <div className="access">
+        <p>
+          <b>Some folders will be left out</b>
+        </p>
+        <p>Full Disk Access is off, and private folders such as Safari can only be read with it on.</p>
+      </div>
+    );
+  return (
+    <div className="access">
+      <p>
+        <b>{only ? `macOS may ask about ${only}` : "macOS may ask about folders one by one"}</b>
+      </p>
+      <p>
+        {only
+          ? "Full Disk Access is off, so a popup can appear during the scan. Choose Allow, or the folder is left out."
+          : `Full Disk Access is off, so popups can appear during the scan for ${listed(gap.asked)}. Choose Allow on each one, or that folder is left out.`}
+      </p>
+      <p>
+        To avoid the popups, turn on Full Disk Access once.
+        {gap.closed ? " The Trash, Safari and other private folders can only be read that way." : ""}
+      </p>
+    </div>
+  );
+}
+
+/** A disk or place that was picked: nothing is read or stopped until the button is pressed. */
 export function Ready(props: {
   name: string;
   path: string;
   volume: Volume | null;
   note: string | null;
+  action: "Scan" | "Show";
+  /** What the scan would miss or be asked about while Full Disk Access is off. */
+  gap: AccessGap | null;
   home: string;
-  onScan: () => void;
+  onGo: () => void;
   onCancel: () => void;
+  onFda: () => void;
 }) {
   const v = props.volume;
   return (
@@ -130,15 +169,28 @@ export function Ready(props: {
       <div className="u">
         {v ? `${sizeText(v.available)} free of ${sizeText(v.total)}` : tilde(props.path, props.home)}
       </div>
+      {props.gap ? <AccessNote gap={props.gap} /> : null}
       {props.note ? <p className="c-note">{props.note}</p> : null}
       <div className="c-acts">
         <button className="btn" onClick={props.onCancel}>
           Cancel
         </button>
-        <button className="btn primary" onClick={props.onScan}>
-          Scan
-          <kbd>↩</kbd>
-        </button>
+        {props.gap ? (
+          <>
+            <button className="btn" onClick={props.onGo}>
+              Scan anyway
+            </button>
+            <button className="btn primary" onClick={props.onFda}>
+              Open Settings…
+              <kbd>↩</kbd>
+            </button>
+          </>
+        ) : (
+          <button className="btn primary" onClick={props.onGo}>
+            {props.action}
+            <kbd>↩</kbd>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -151,16 +203,7 @@ export function Ready(props: {
  */
 export function ScanBar({ bytes, used }: { bytes: number; used: number | null }) {
   const share = used && bytes <= used ? bytes / used : null;
-  return (
-    <div
-      className={share === null ? "ribbon scan open" : "ribbon scan"}
-      role="progressbar"
-      aria-label="Scan progress"
-      aria-valuenow={share === null ? undefined : Math.round(share * 100)}
-    >
-      <i style={share === null ? undefined : { transform: `scaleX(${share})` }} />
-    </div>
-  );
+  return <ProgressBar share={share} label="Scan progress" />;
 }
 
 /** The ribbon above shows how far a volume scan has come; this says what has been read. */
@@ -169,6 +212,8 @@ export function Scanning(props: {
   used: number | null;
   started: number;
   progress: ScanProgress | null;
+  /** macOS may put up a popup for a folder in this scan. */
+  asks: boolean;
   onStop: () => void;
   onWhy: () => void;
 }) {
@@ -191,6 +236,7 @@ export function Scanning(props: {
         {formatCount(p?.files ?? 0)} files · {clock(Math.max(now - props.started, 0))}
       </div>
       <TailPath className="cur" path={p?.current ?? ""} />
+      {props.asks ? <p className="c-ask">If macOS asks about a folder, choose Allow to include it.</p> : null}
       <div className="c-acts">
         {errors > 0 ? (
           <button className="btn ghost" onClick={props.onWhy}>

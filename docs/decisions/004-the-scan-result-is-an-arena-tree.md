@@ -1,6 +1,6 @@
 # 004: The scan result is an arena tree with u32 ids
 
-Status: Accepted
+Status: Accepted. Amended by 022, 023 and 024
 
 ## Decision
 

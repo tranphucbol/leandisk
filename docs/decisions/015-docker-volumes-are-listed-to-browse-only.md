@@ -1,6 +1,6 @@
 # 015: OrbStack's Docker volumes are listed to browse, never to delete
 
-Status: Accepted
+Status: Accepted. Amended by 019
 
 ## Decision
 

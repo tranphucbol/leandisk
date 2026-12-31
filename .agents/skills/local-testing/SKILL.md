@@ -31,6 +31,7 @@ the same script on every push to `main` and every pull request.
 | `src-tauri/src/scan.rs` or how a size is counted                                         | Gate, then the scan comparison in [references/scan-check.md](references/scan-check.md) on `~/Documents` and `/Applications`                                       |
 | `src-tauri/src/tree.rs`                                                                  | Gate; its unit tests cover views, search, removal and `top_level`. Add a `given_x_when_y_then_z` case for the new behaviour                                       |
 | `delete_items`, `delete_from` or `Tree::top_level`                                       | Gate, then [references/delete-check.md](references/delete-check.md) on a throwaway folder                                                                         |
+| `src-tauri/src/builds.rs`, `src-tauri/src/builds/` or `src-tauri/src/docker.rs`          | Gate (`cargo test builds::`, `cargo test docker::`), then [references/build-files-check.md](references/build-files-check.md)                                      |
 | A command or event shape in `src-tauri/src/commands.rs`                                  | Change `src/api.ts` in the same edit, gate, then run the app and exercise the command ([references/running.md](references/running.md))                            |
 | `src-tauri/src/volumes.rs`                                                               | Gate, then run the app and compare the volume list with `df -h` (system plumbing such as `/System/Volumes/*` must not appear)                                     |
 | `src/` only                                                                              | Gate, then `bun run tauri dev` and look at the screen you changed at 720x480 and at the 520x380 minimum                                                           |
@@ -74,6 +75,8 @@ clone_check`, shows clones counted once (decision 009).
   the volume's used space, check clones, and how to read a difference.
 - [references/delete-check.md](references/delete-check.md) - verify Trash and permanent delete on a
   throwaway folder.
+- [references/build-files-check.md](references/build-files-check.md) - what Build files suggests, on
+  real folders read-only and with throwaway projects and Docker items for the deletes.
 - [references/update-check.md](references/update-check.md) - the in-app update against a local
   `latest.json` and a throwaway key: found, no update, guards, offline.
 - [references/ui-evidence.md](references/ui-evidence.md) - record the app with

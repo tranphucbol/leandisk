@@ -40,6 +40,11 @@ export function toItem(n: Omit<Item, "path"> & { path: string }): Item {
   return { id: n.id, name: n.name, path: n.path, size: n.size, files: n.files, kind: n.kind };
 }
 
+/** The line under an item's name: the folder it is in, or its own path when it goes by another name. */
+export function whereabouts(item: Item, home: string): string {
+  return tilde(item.name === baseName(item.path) ? parentPath(item.path) : item.path, home);
+}
+
 /** `~/Movies` for a path under the home folder. */
 export function tilde(path: string, home: string): string {
   if (home && (path === home || path.startsWith(`${home}/`))) return `~${path.slice(home.length)}`;
@@ -74,6 +79,18 @@ export function isProtected(path: string, home: string): boolean {
 export function coveredBy(path: string, basket: Iterable<Item>): Item | undefined {
   for (const b of basket) if (path === b.path || path.startsWith(`${b.path}/`)) return b;
   return undefined;
+}
+
+/** A basket after `gone` was deleted elsewhere: those items leave it, and folders above them shrink. */
+export function without(basket: Map<number, Item>, gone: Item[]): Map<number, Item> {
+  const next = new Map<number, Item>();
+  for (const [id, b] of basket) {
+    if (coveredBy(b.path, gone)) continue;
+    const inside = gone.filter((g) => coveredBy(g.path, [b]));
+    const less = (of: (i: Item) => number) => Math.max(of(b) - inside.reduce((s, g) => s + of(g), 0), 0);
+    next.set(id, { ...b, size: less((i) => i.size), files: less((i) => i.files) });
+  }
+  return next;
 }
 
 export interface Rect {

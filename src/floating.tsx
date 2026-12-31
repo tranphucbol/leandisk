@@ -1,8 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { DeleteProgress, FullDiskAccess, Ineligibility, Unreadable, UpdateStatus, Volume } from "./api";
+import type {
+  DeleteProgress,
+  DockerItem,
+  DockerReport,
+  DockerStep,
+  FullDiskAccess,
+  Ineligibility,
+  Unreadable,
+  UpdateStatus,
+  Volume,
+} from "./api";
 import { formatCount, plural, sizeText } from "./format";
-import { SHARED_NOTE, parentPath, tilde, type Item } from "./tree";
-import { Capacity, Icon, Size, TailPath } from "./ui";
+import { dockerDetail, dockerKey, dockerTitle, total } from "./rebuild";
+import { SHARED_NOTE, parentPath, tilde, whereabouts, type Item } from "./tree";
+import { Capacity, Icon, ProgressBar, Size, TailPath } from "./ui";
 
 /** Pixels a tooltip or menu keeps from the window edge, and from the pointer. */
 const EDGE = 8;
@@ -105,9 +116,28 @@ export function Menu(props: {
   );
 }
 
+function DockerLine({ item, children }: { item: DockerItem; children?: ReactNode }) {
+  const detail = dockerDetail(item);
+  return (
+    <>
+      <Icon name={item.kind === "volume" ? "drive" : "file"} />
+      <span className="n" title={dockerTitle(item)}>
+        {dockerTitle(item)}
+      </span>
+      <span className="r">
+        <Size bytes={item.size} />
+      </span>
+      {children ?? <span />}
+      {detail ? <span className="p">{detail}</span> : null}
+    </>
+  );
+}
+
 export function Review(props: {
   items: Item[];
   total: number;
+  /** Deleted through Docker, apart from the files: it has no Trash. */
+  docker: DockerItem[];
   volume: Volume | null;
   busy: boolean;
   home: string;
@@ -115,9 +145,14 @@ export function Review(props: {
   onClose: () => void;
   onTrash: () => void;
   onDelete: () => void;
+  onRemoveDocker: (item: DockerItem) => void;
+  onDeleteDocker: () => void;
 }) {
   const v = props.volume;
-  const empty = props.items.length === 0;
+  const { docker } = props;
+  const files = props.items.length > 0;
+  const empty = !files && docker.length === 0;
+  const both = files && docker.length > 0;
   return (
     <section className="panel" aria-label="Basket">
       <div className="dh">
@@ -131,10 +166,10 @@ export function Review(props: {
       ) : (
         <>
           <div className="big">
-            <Size bytes={props.total} />
-            <span className="u"> in {plural(props.items.length, "item")}</span>
+            <Size bytes={props.total + total(docker)} />
+            <span className="u"> in {plural(props.items.length + docker.length, "item")}</span>
           </div>
-          {v ? (
+          {v && files ? (
             <div className="proj">
               <div className="l1">
                 <span>{v.name}</span>
@@ -147,6 +182,41 @@ export function Review(props: {
             </div>
           ) : null}
           <div className="blist">
+            {docker.length > 0 ? (
+              <>
+                <div className="panel-h">
+                  <h3>
+                    Docker <span className="u">{sizeText(total(docker))}</span>
+                  </h3>
+                  {both ? (
+                    <button className="btn sm danger" disabled={props.busy} onClick={props.onDeleteDocker}>
+                      Delete from Docker…
+                    </button>
+                  ) : null}
+                </div>
+                <p className="said">Docker has no Trash. These can’t be restored.</p>
+                {docker.map((d) => (
+                  <div className="bi" key={dockerKey(d)}>
+                    <DockerLine item={d}>
+                      <button
+                        className="rowbtn"
+                        aria-label={`Remove ${dockerTitle(d)} from basket`}
+                        onClick={() => props.onRemoveDocker(d)}
+                      >
+                        <Icon name="x" />
+                      </button>
+                    </DockerLine>
+                  </div>
+                ))}
+              </>
+            ) : null}
+            {both ? (
+              <div className="panel-h gap">
+                <h3>
+                  Files <span className="u">{sizeText(props.total)}</span>
+                </h3>
+              </div>
+            ) : null}
             {props.items.map((b) => (
               <div className="bi" key={b.id}>
                 <Icon name={b.kind === "dir" ? "folder" : "file"} />
@@ -161,20 +231,28 @@ export function Review(props: {
                 >
                   <Icon name="x" />
                 </button>
-                <TailPath className="p" path={tilde(parentPath(b.path), props.home)} />
+                <TailPath className="p" path={whereabouts(b, props.home)} />
               </div>
             ))}
           </div>
         </>
       )}
       <div className="dfoot">
-        <button className="btn danger" disabled={empty || props.busy} onClick={props.onDelete}>
-          Delete permanently…
-        </button>
-        <button className="btn primary" disabled={empty || props.busy} onClick={props.onTrash}>
-          Move to Trash
-          <kbd>⌘↩</kbd>
-        </button>
+        {docker.length > 0 && !files ? (
+          <button className="btn danger" disabled={props.busy} onClick={props.onDeleteDocker}>
+            Delete from Docker…
+          </button>
+        ) : (
+          <>
+            <button className="btn danger" disabled={empty || props.busy} onClick={props.onDelete}>
+              {both ? "Delete files permanently…" : "Delete permanently…"}
+            </button>
+            <button className="btn primary" disabled={empty || props.busy} onClick={props.onTrash}>
+              {both ? "Move files to Trash" : "Move to Trash"}
+              <kbd>⌘↩</kbd>
+            </button>
+          </>
+        )}
       </div>
     </section>
   );
@@ -185,14 +263,7 @@ function DeleteBar({ progress }: { progress: DeleteProgress | null }) {
   const share = progress && progress.total > 0 ? progress.files / progress.total : null;
   return (
     <div className="del-prog">
-      <div
-        className={share === null ? "ribbon scan open" : "ribbon scan"}
-        role="progressbar"
-        aria-label="Delete progress"
-        aria-valuenow={share === null ? undefined : Math.round(share * 100)}
-      >
-        <i style={share === null ? undefined : { transform: `scaleX(${share})` }} />
-      </div>
+      <ProgressBar share={share} label="Delete progress" />
       <p className="num">
         {progress && share !== null
           ? `${formatCount(progress.files)} of ${plural(progress.total, "file")} deleted`
@@ -300,7 +371,7 @@ export function Done(props: {
                   <Size bytes={b.size} />
                 </span>
                 <span />
-                <TailPath className="p" path={tilde(parentPath(b.path), props.home)} />
+                <TailPath className="p" path={whereabouts(b, props.home)} />
               </div>
             ))}
           </>
@@ -312,6 +383,70 @@ export function Done(props: {
             Open Trash
           </button>
         ) : null}
+        <button className="btn primary" onClick={props.onClose}>
+          Done
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function DockerDone(props: {
+  run: DockerReport;
+  busy: boolean;
+  onRetry: (item: DockerItem) => void;
+  onClose: () => void;
+}) {
+  const { deleted, failed, freed } = props.run;
+  return (
+    <section className="panel" aria-label="Deleted from Docker">
+      <div className="dh">
+        <h2>Deleted from Docker</h2>
+        <button className="ibtn" aria-label="Close" onClick={props.onClose}>
+          <Icon name="x" />
+        </button>
+      </div>
+      <div className="done-fig">
+        <div className="big">
+          <Size bytes={freed} />
+        </div>
+        <span className="u">freed in Docker</span>
+      </div>
+      <p className="quiet" style={{ marginTop: "var(--s1)" }}>
+        {formatCount(deleted.length)} of {plural(deleted.length + failed.length, "item")}.
+        {freed > 0 ? " This Mac’s free space can take a minute to show it." : ""}
+      </p>
+      <div className="blist">
+        {failed.length > 0 ? (
+          <div className="panel-h">
+            <h3>{plural(failed.length, "item")} failed</h3>
+          </div>
+        ) : null}
+        {failed.map(({ item, error }) => (
+          <div key={dockerKey(item)}>
+            <div className="bi fail">
+              <DockerLine item={item} />
+              <span className="p">{error}</span>
+            </div>
+            <div className="bi-acts">
+              <button className="btn sm" disabled={props.busy} onClick={() => props.onRetry(item)}>
+                Try again
+              </button>
+            </div>
+          </div>
+        ))}
+        {deleted.length > 0 ? (
+          <div className={failed.length > 0 ? "panel-h gap" : "panel-h"}>
+            <h3>{formatCount(deleted.length)} deleted</h3>
+          </div>
+        ) : null}
+        {deleted.map((d) => (
+          <div className="bi" key={dockerKey(d)}>
+            <DockerLine item={d} />
+          </div>
+        ))}
+      </div>
+      <div className="dfoot">
         <button className="btn primary" onClick={props.onClose}>
           Done
         </button>
@@ -387,6 +522,90 @@ export function ConfirmDelete(props: {
           </button>
           <button className="btn danger-fill" disabled={props.busy} onClick={props.onDelete}>
             {props.busy ? "Deleting…" : "Delete permanently"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What is lost with each kind; the worst one present is said. */
+function dockerLoss(items: DockerItem[]): string {
+  const has = (kind: DockerItem["kind"]) => items.some((i) => i.kind === kind);
+  if (has("volume")) return "Data in the volumes is lost.";
+  if (has("container")) return "Files inside the containers are lost.";
+  if (has("image")) return "An image built on this Mac has to be built again.";
+  return "The next image build is slower.";
+}
+
+/** Docker says nothing of how far one item is, so the bar moves by whole items and names the one it is on. */
+function DockerBar({ items, done }: { items: DockerItem[]; done: number }) {
+  const current = items[Math.min(done, items.length - 1)];
+  return (
+    <div className="del-prog">
+      <ProgressBar share={done > 0 ? done / items.length : null} label="Delete progress" />
+      {items.length > 1 ? (
+        <p className="now" role="status">
+          <span>{done < items.length ? dockerTitle(current) : "Finishing…"}</span>
+          <span className="num">
+            {formatCount(done)} of {formatCount(items.length)}
+          </span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Names every item: unlike a folder in the basket, a volume can't be looked into or brought back. */
+export function ConfirmDocker(props: {
+  items: DockerItem[];
+  busy: boolean;
+  step: DockerStep | null;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => cancel.current?.focus(), []);
+  const n = props.items.length;
+  const what = n === 1 ? dockerTitle(props.items[0]) : `${formatCount(n)} items`;
+  const at = props.busy ? (props.step?.done ?? 0) : -1;
+  const current = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+  return (
+    <div className="scrim" onClick={props.onCancel}>
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="dlg-t"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => trapFocus(e)}
+      >
+        <h2 id="dlg-t">{props.busy ? `Deleting ${what} from Docker` : `Delete ${what} from Docker?`}</h2>
+        {props.busy ? (
+          <DockerBar items={props.items} done={at} />
+        ) : (
+          <p>{dockerLoss(props.items)} Docker has no Trash, so you can’t undo this.</p>
+        )}
+        <ul className="all">
+          {props.items.map((d, i) => (
+            <li key={dockerKey(d)} ref={i === at ? current : undefined} className={i < at ? "past" : undefined}>
+              <span title={dockerTitle(d)}>
+                {dockerTitle(d)}
+                {d.unnamed && d.database ? <span className="u"> {d.title}</span> : null}
+              </span>
+              <span className="num u">{sizeText(d.size)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="bt">
+          <button className="btn" ref={cancel} disabled={props.busy} onClick={props.onCancel}>
+            Cancel
+          </button>
+          <button className="btn danger-fill" disabled={props.busy} onClick={props.onDelete}>
+            {props.busy ? "Deleting…" : "Delete from Docker"}
           </button>
         </div>
       </div>

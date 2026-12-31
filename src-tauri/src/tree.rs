@@ -1,13 +1,15 @@
 //! The scanned folder as a flat arena. Children of a node sit next to each other, so a node needs
-//! only its first child and a count, and a whole disk fits in one `Vec`.
+//! only its first child and a count, and a whole disk fits in one list of records.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet, VecDeque};
-use std::ffi::{OsStr, OsString};
+use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::arena::{Arena, Record};
 use crate::error::{Error, Result};
 
 pub const NONE: u32 = u32::MAX;
@@ -15,6 +17,7 @@ pub const ROOT: u32 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[repr(u8)]
 pub enum Kind {
     Dir,
     File,
@@ -25,25 +28,12 @@ pub enum Kind {
     Shared,
 }
 
-/// What the scanner builds before the tree is laid out flat.
-#[derive(Debug)]
-pub struct Built {
-    pub name: OsString,
-    pub size: u64,
-    pub files: u64,
-    pub kind: Kind,
-    pub children: Vec<Built>,
-}
+impl Kind {
+    const ALL: [Kind; 5] = [Kind::Dir, Kind::File, Kind::Link, Kind::Other, Kind::Shared];
 
-struct Entry {
-    name: Box<OsStr>,
-    parent: u32,
-    first_child: u32,
-    child_count: u32,
-    size: u64,
-    files: u64,
-    kind: Kind,
-    removed: bool,
+    pub(crate) fn files(self) -> u32 {
+        u32::from(!matches!(self, Kind::Dir | Kind::Shared))
+    }
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -106,50 +96,39 @@ pub struct SearchResult {
 pub struct Tree {
     pub generation: u64,
     root_path: PathBuf,
-    entries: Vec<Entry>,
+    arena: Arena,
+    /// The `Kind::Shared` node of each folder that has one. The scan knows them only once every
+    /// folder is written, so they are not next to the folder's other children.
+    shared: HashMap<u32, u32>,
+    /// What `build_files` listed: these are deleted only while no program uses them.
+    pub suggested: HashSet<u32>,
 }
 
 impl Tree {
-    pub fn from_built(generation: u64, root_path: PathBuf, root: Built, capacity: usize) -> Tree {
-        let mut entries = Vec::with_capacity(capacity.max(1));
-        entries.push(Entry {
-            name: root.name.into_boxed_os_str(),
-            parent: NONE,
-            first_child: 0,
-            child_count: 0,
-            size: root.size,
-            files: root.files,
-            kind: root.kind,
-            removed: false,
-        });
-        let mut queue = VecDeque::new();
-        queue.push_back((ROOT, root.children));
-        while let Some((parent, mut children)) = queue.pop_front() {
-            children.sort_unstable_by_key(|c| Reverse(c.size));
-            let first = entries.len() as u32;
-            entries[parent as usize].first_child = first;
-            entries[parent as usize].child_count = children.len() as u32;
-            for child in children {
-                let id = entries.len() as u32;
-                entries.push(Entry {
-                    name: child.name.into_boxed_os_str(),
-                    parent,
-                    first_child: 0,
-                    child_count: 0,
-                    size: child.size,
-                    files: child.files,
-                    kind: child.kind,
-                    removed: false,
-                });
-                if !child.children.is_empty() {
-                    queue.push_back((id, child.children));
-                }
+    /// Expects every record after its parent, the children of a folder next to each other, and the
+    /// `Kind::Shared` nodes last. Adds each record to its parent, from the last one back, so a
+    /// folder's total is complete by the time it is added to its own parent.
+    pub fn new(generation: u64, root_path: PathBuf, mut arena: Arena) -> Tree {
+        let mut shared = HashMap::new();
+        let records = arena.records_mut();
+        for id in (ROOT + 1..records.len() as u32).rev() {
+            let record = records[id as usize];
+            let parent = &mut records[record.parent as usize];
+            parent.size += record.size;
+            parent.files += record.files;
+            if record.kind == Kind::Shared as u8 {
+                shared.insert(record.parent, id);
+            } else {
+                parent.first_child = id;
+                parent.child_count += 1;
             }
         }
         Tree {
             generation,
             root_path,
-            entries,
+            arena,
+            shared,
+            suggested: HashSet::new(),
         }
     }
 
@@ -158,34 +137,41 @@ impl Tree {
     }
 
     pub fn node_count(&self) -> usize {
-        self.entries.len()
+        self.arena.records().len()
     }
 
-    fn entry(&self, id: u32) -> Result<&Entry> {
-        self.entries.get(id as usize).ok_or(Error::NotFound(id))
+    fn at(&self, id: u32) -> &Record {
+        &self.arena.records()[id as usize]
     }
 
-    fn live_children(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
-        let e = &self.entries[id as usize];
+    fn at_mut(&mut self, id: u32) -> &mut Record {
+        &mut self.arena.records_mut()[id as usize]
+    }
+
+    pub(crate) fn live_children(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        let records = self.arena.records();
+        let e = &records[id as usize];
         (e.first_child..e.first_child + e.child_count)
-            .filter(|&c| !self.entries[c as usize].removed)
+            .chain(self.shared.get(&id).copied())
+            .filter(move |&c| records[c as usize].removed == 0)
     }
 
     fn sorted_children(&self, id: u32) -> Vec<u32> {
-        // Sizes shrink after a delete, so the order laid down at scan time may be stale.
         let mut kids: Vec<u32> = self.live_children(id).collect();
-        kids.sort_by_key(|&k| Reverse(self.entries[k as usize].size));
+        kids.sort_by_key(|&k| Reverse(self.at(k).size));
         kids
     }
 
     /// The node itself when it is still there, else the closest ancestor that is.
     pub fn resolve(&self, id: u32) -> Result<u32> {
-        self.entry(id)?;
+        if id as usize >= self.node_count() {
+            return Err(Error::NotFound(id));
+        }
         let mut resolved = id;
         let mut cur = id;
         while cur != NONE {
-            let e = &self.entries[cur as usize];
-            if e.removed {
+            let e = self.at(cur);
+            if e.removed != 0 {
                 resolved = e.parent;
             }
             cur = e.parent;
@@ -201,10 +187,7 @@ impl Tree {
         if id == ROOT {
             self.root_path.to_string_lossy().into_owned()
         } else {
-            self.entries[id as usize]
-                .name
-                .to_string_lossy()
-                .into_owned()
+            self.name(id).to_string_lossy().into_owned()
         }
     }
 
@@ -212,8 +195,8 @@ impl Tree {
         let mut names = Vec::new();
         let mut cur = id;
         while cur != ROOT && cur != NONE {
-            let e = &self.entries[cur as usize];
-            names.push(&*e.name);
+            let e = self.at(cur);
+            names.push(self.name(cur));
             cur = e.parent;
         }
         let mut path = self.root_path.clone();
@@ -223,20 +206,47 @@ impl Tree {
         path
     }
 
+    pub(crate) fn name(&self, id: u32) -> &OsStr {
+        OsStr::from_bytes(self.arena.name(self.at(id).name))
+    }
+
+    /// The live node at `path`, when the scan covers it.
+    pub(crate) fn find(&self, path: &Path) -> Option<u32> {
+        let mut id = ROOT;
+        for part in path.strip_prefix(&self.root_path).ok()?.components() {
+            id = self
+                .live_children(id)
+                .find(|&c| self.name(c) == part.as_os_str())?;
+        }
+        Some(id)
+    }
+
+    /// Whether anything below `id` is called `name`.
+    pub(crate) fn holds(&self, id: u32, name: &str) -> bool {
+        let mut stack: Vec<u32> = self.live_children(id).collect();
+        while let Some(id) = stack.pop() {
+            if self.name(id) == name {
+                return true;
+            }
+            stack.extend(self.live_children(id));
+        }
+        false
+    }
+
     pub fn size(&self, id: u32) -> u64 {
-        self.entries[id as usize].size
+        self.at(id).size
     }
 
     pub fn files(&self, id: u32) -> u64 {
-        self.entries[id as usize].files
+        u64::from(self.at(id).files)
     }
 
     pub fn kind(&self, id: u32) -> Kind {
-        self.entries[id as usize].kind
+        Kind::ALL[self.at(id).kind as usize]
     }
 
     pub fn parent(&self, id: u32) -> u32 {
-        self.entries[id as usize].parent
+        self.at(id).parent
     }
 
     /// `depth` levels below `id`; children smaller than `min_size` or past `cap` are folded into
@@ -247,18 +257,18 @@ impl Tree {
     }
 
     fn view_inner(&self, id: u32, depth: u32, min_size: u64, cap: usize) -> NodeView {
-        let e = &self.entries[id as usize];
+        let e = self.at(id);
         let mut view = NodeView {
             id,
             name: self.display_name(id),
             size: e.size,
-            files: e.files,
-            kind: e.kind,
+            files: u64::from(e.files),
+            kind: self.kind(id),
             child_count: 0,
             children: None,
             rest: None,
         };
-        if e.kind != Kind::Dir {
+        if view.kind != Kind::Dir {
             return view;
         }
         let kids = self.sorted_children(id);
@@ -269,7 +279,7 @@ impl Tree {
         let mut shown = Vec::new();
         let mut rest = Rest::default();
         for (i, &k) in kids.iter().enumerate() {
-            let size = self.entries[k as usize].size;
+            let size = self.at(k).size;
             if i < cap && size >= min_size {
                 shown.push(self.view_inner(k, depth - 1, min_size, cap));
             } else {
@@ -286,7 +296,7 @@ impl Tree {
 
     pub fn info(&self, id: u32) -> Result<NodeInfo> {
         let id = self.resolve(id)?;
-        let e = &self.entries[id as usize];
+        let e = self.at(id);
         let mut ancestors = Vec::new();
         let mut cur = id;
         while cur != NONE {
@@ -294,7 +304,7 @@ impl Tree {
                 id: cur,
                 name: self.display_name(cur),
             });
-            cur = self.entries[cur as usize].parent;
+            cur = self.at(cur).parent;
         }
         ancestors.reverse();
         Ok(NodeInfo {
@@ -302,30 +312,30 @@ impl Tree {
             name: self.display_name(id),
             path: self.path(id).to_string_lossy().into_owned(),
             size: e.size,
-            files: e.files,
-            kind: e.kind,
+            files: u64::from(e.files),
+            kind: self.kind(id),
             child_count: self.live_children(id).count() as u32,
             ancestors,
         })
     }
 
-    fn row(&self, id: u32) -> FileRow {
-        let e = &self.entries[id as usize];
+    pub(crate) fn row(&self, id: u32) -> FileRow {
+        let e = self.at(id);
         FileRow {
             id,
             name: self.display_name(id),
             path: self.path(id).to_string_lossy().into_owned(),
             size: e.size,
-            files: e.files,
-            kind: e.kind,
+            files: u64::from(e.files),
+            kind: self.kind(id),
         }
     }
 
     /// Calls `visit` for every live node under `under`, the node itself excluded.
-    fn walk(&self, under: u32, mut visit: impl FnMut(u32, &Entry)) {
+    fn walk(&self, under: u32, mut visit: impl FnMut(u32, &Record)) {
         let mut stack: Vec<u32> = self.live_children(under).collect();
         while let Some(id) = stack.pop() {
-            let e = &self.entries[id as usize];
+            let e = self.at(id);
             visit(id, e);
             if e.child_count > 0 {
                 stack.extend(self.live_children(id));
@@ -343,7 +353,7 @@ impl Tree {
         let under = self.resolve(under)?;
         let mut heap = BinaryHeap::with_capacity(limit + 1);
         self.walk(under, |id, e| {
-            if !matches!(e.kind, Kind::Dir | Kind::Shared) {
+            if !matches!(self.kind(id), Kind::Dir | Kind::Shared) {
                 push_top(&mut heap, limit, e.size, id);
             }
         });
@@ -361,7 +371,7 @@ impl Tree {
         let mut heap = BinaryHeap::with_capacity(limit + 1);
         let mut total = 0;
         self.walk(under, |id, e| {
-            if e.kind != Kind::Shared && matcher.matches(e.name.as_encoded_bytes()) {
+            if self.kind(id) != Kind::Shared && matcher.matches(self.name(id).as_bytes()) {
                 total += 1;
                 push_top(&mut heap, limit, e.size, id);
             }
@@ -380,13 +390,13 @@ impl Tree {
                 continue;
             }
             let (size, files) = {
-                let e = &mut self.entries[id as usize];
-                e.removed = true;
+                let e = self.at_mut(id);
+                e.removed = 1;
                 (e.size, e.files)
             };
-            let mut cur = self.entries[id as usize].parent;
+            let mut cur = self.at(id).parent;
             while cur != NONE {
-                let e = &mut self.entries[cur as usize];
+                let e = self.at_mut(cur);
                 e.size = e.size.saturating_sub(size);
                 e.files = e.files.saturating_sub(files);
                 cur = e.parent;
@@ -409,12 +419,12 @@ impl Tree {
             .iter()
             .copied()
             .filter(|&id| {
-                let mut cur = self.entries[id as usize].parent;
+                let mut cur = self.at(id).parent;
                 while cur != NONE {
                     if set.contains(&cur) {
                         return false;
                     }
-                    cur = self.entries[cur as usize].parent;
+                    cur = self.at(cur).parent;
                 }
                 true
             })
@@ -471,52 +481,37 @@ impl Matcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::{Block, Writer};
 
-    fn file(name: &str, size: u64) -> Built {
-        Built {
-            name: name.into(),
-            size,
-            files: 1,
-            kind: Kind::File,
-            children: Vec::new(),
+    fn add(out: &Writer, parent: u32, entries: &[(&str, u64, Kind)]) -> u32 {
+        let mut block = Block::default();
+        for &(name, size, kind) in entries {
+            block.push(parent, OsStr::new(name), size, kind);
         }
-    }
-
-    fn dir(name: &str, children: Vec<Built>) -> Built {
-        let size = children.iter().map(|c| c.size).sum();
-        let files = children.iter().map(|c| c.files).sum();
-        Built {
-            name: name.into(),
-            size,
-            files,
-            kind: Kind::Dir,
-            children,
-        }
+        out.append(block).unwrap()
     }
 
     fn sample() -> Tree {
-        let root = dir(
-            "/r",
-            vec![
-                dir(
-                    "a",
-                    vec![
-                        file("big.mp4", 500),
-                        file("small.txt", 10),
-                        Built {
-                            name: "Shared by clones".into(),
-                            size: 50,
-                            files: 0,
-                            kind: Kind::Shared,
-                            children: Vec::new(),
-                        },
-                    ],
-                ),
-                dir("b", vec![dir("c", vec![file("Movie.MP4", 300)])]),
-                file("note.md", 5),
+        let out = Writer::default();
+        let root = add(&out, NONE, &[("/r", 0, Kind::Dir)]);
+        let a = add(
+            &out,
+            root,
+            &[
+                ("a", 0, Kind::Dir),
+                ("note.md", 5, Kind::File),
+                ("b", 0, Kind::Dir),
             ],
         );
-        Tree::from_built(1, PathBuf::from("/r"), root, 0)
+        let c = add(&out, a + 2, &[("c", 0, Kind::Dir)]);
+        add(
+            &out,
+            a,
+            &[("small.txt", 10, Kind::File), ("big.mp4", 500, Kind::File)],
+        );
+        add(&out, c, &[("Movie.MP4", 300, Kind::File)]);
+        add(&out, a, &[("Shared by clones", 50, Kind::Shared)]);
+        Tree::new(1, PathBuf::from("/r"), out.finish().unwrap())
     }
 
     fn id_of(tree: &Tree, path: &str) -> u32 {
@@ -526,13 +521,16 @@ mod tests {
     }
 
     #[test]
-    fn given_a_built_tree_when_flattened_then_children_are_sorted_by_size() {
+    fn given_a_scan_when_made_a_tree_then_totals_add_up_and_children_are_sorted_by_size() {
         let tree = sample();
         let view = tree.view(ROOT, 1, 0, 100).unwrap();
         let names: Vec<_> = view.children.unwrap().into_iter().map(|c| c.name).collect();
         assert_eq!(names, ["a", "b", "note.md"]);
         assert_eq!(view.size, 865);
         assert_eq!(view.files, 4);
+        let a = tree.view(id_of(&tree, "/r/a"), 1, 0, 100).unwrap();
+        let kids: Vec<_> = a.children.unwrap().into_iter().map(|c| c.name).collect();
+        assert_eq!(kids, ["big.mp4", "Shared by clones", "small.txt"]);
     }
 
     #[test]

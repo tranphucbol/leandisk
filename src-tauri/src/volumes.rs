@@ -90,7 +90,7 @@ pub fn in_use(mount: &Path) -> std::io::Result<u64> {
     Ok(used)
 }
 
-fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 

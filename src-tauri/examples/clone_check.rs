@@ -19,6 +19,7 @@ use leandisk_lib::apfs::volume_used;
 use leandisk_lib::commands::{DeleteProgress, delete_from};
 use leandisk_lib::scan::{DATA_VOLUME, Progress, SHARED_NAME, scan};
 use leandisk_lib::tree::Tree;
+use leandisk_lib::trees::Trees;
 use parking_lot::RwLock;
 
 const MIB: u64 = 1 << 20;
@@ -45,7 +46,7 @@ fn main() {
     println!("made     {}", set.display());
 
     let scanned = scan(&dir, &Progress::default()).expect("scan the throwaway folder");
-    let tree = Tree::from_built(1, scanned.root, scanned.built, scanned.nodes);
+    let tree = Tree::new(1, scanned.root, scanned.arena);
     let id = |name: &str| {
         (0..tree.node_count() as u32)
             .find(|&id| tree.path(id).file_name().is_some_and(|n| n == name))
@@ -61,9 +62,13 @@ fn main() {
     ] {
         println!("shown    {label:<18} {:>10} KiB", tree.size(node) / 1024);
     }
-    let tree = Arc::new(RwLock::new(Some(tree)));
+    let tree = {
+        let mut trees = Trees::default();
+        trees.add(tree);
+        Arc::new(RwLock::new(trees))
+    };
 
-    let refused = delete_from(&tree, &[shared], true, &DeleteProgress::default())
+    let refused = delete_from(&tree, 1, &[shared], true, &DeleteProgress::default())
         .expect("delete the shared node");
     println!(
         "shared   deleted {:?}, refused: {}",
@@ -71,7 +76,8 @@ fn main() {
     );
     for (label, node) in [("clone1.bin", clone1), ("set", set_id)] {
         let before = used();
-        let report = delete_from(&tree, &[node], true, &DeleteProgress::default()).expect("delete");
+        let report =
+            delete_from(&tree, 1, &[node], true, &DeleteProgress::default()).expect("delete");
         assert!(report.failed.is_empty(), "{:?}", report.failed);
         let after = used();
         println!(

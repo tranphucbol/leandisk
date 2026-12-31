@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { NodeInfo, Place, UpdateStatus, Volume } from "./api";
-import { formatCount, sizeText } from "./format";
-import type { ViewName } from "./store";
-import { tilde } from "./tree";
+import { ago, formatCount, sizeText } from "./format";
+import type { Lens, ViewName } from "./store";
+import { baseName, tilde } from "./tree";
 import { Icon, placeIcon } from "./ui";
 
 /** Crumbs between the first and the last two hide below this window width (docs/design-system.md, Shell). */
@@ -107,6 +107,8 @@ export function SourceMenu(props: {
   places: Place[];
   home: string;
   current: string | null;
+  /** When each scan that can come back without reading again was made, by path. */
+  kept: ReadonlyMap<string, Date>;
   canRescan: boolean;
   onPick: (path: string) => void;
   onChoose: () => void;
@@ -123,6 +125,13 @@ export function SourceMenu(props: {
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
   }, [onClose]);
+  const [now] = useState(() => Date.now());
+  const scanned = (path: string) => {
+    const at = props.kept.get(path);
+    return at ? `scanned ${ago(at.getTime(), now)}` : null;
+  };
+  const known = new Set([...props.volumes.map((v) => v.mountPoint), ...props.places.map((p) => p.path)]);
+  const folders = [...props.kept.keys()].filter((path) => !known.has(path));
   return (
     <div className="menu src-menu" ref={ref} role="menu">
       {props.volumes.map((v) => (
@@ -134,7 +143,7 @@ export function SourceMenu(props: {
         >
           <Icon name={v.isRemovable ? "eject" : "drive"} size={14} />
           <span className="lbl">{v.name}</span>
-          <span className="fig">{sizeText(v.available)} free</span>
+          <span className="fig">{scanned(v.mountPoint) ?? `${sizeText(v.available)} free`}</span>
         </button>
       ))}
       <hr />
@@ -148,6 +157,14 @@ export function SourceMenu(props: {
         >
           <Icon name={placeIcon(p.name)} size={14} />
           <span className="lbl">{p.name}</span>
+          <span className="fig">{scanned(p.path)}</span>
+        </button>
+      ))}
+      {folders.map((path) => (
+        <button key={path} role="menuitem" onClick={() => props.onPick(path)} title={tilde(path, props.home)}>
+          <Icon name="folder" size={14} />
+          <span className="lbl">{baseName(path)}</span>
+          <span className="fig">{scanned(path)}</span>
         </button>
       ))}
       <hr />
@@ -197,32 +214,40 @@ const VIEWS: { id: ViewName; label: string; key: string; icon: "list" | "map" | 
   { id: "rings", label: "Sunburst", key: "⌘3", icon: "rings" },
 ];
 
+const LENSES: { id: Lens; label: string; key: string }[] = [
+  { id: "files", label: "Largest files", key: "⌘4" },
+  { id: "builds", label: "Build files", key: "⌘5" },
+];
+
 /** The row above the ribbon: what the screen shows on the left, how it is drawn on the right. */
 export function Head(props: {
   children: ReactNode;
   view: ViewName;
   onView: (v: ViewName) => void;
-  filesOnly: boolean;
-  onFiles: () => void;
+  lens: Lens | null;
+  onLens: (l: Lens) => void;
   searching: boolean;
 }) {
   return (
     <div className="head">
       <div className="head-l">{props.children}</div>
-      <button
-        className="tog"
-        aria-pressed={props.filesOnly}
-        disabled={props.searching}
-        onClick={props.onFiles}
-        title="Largest files (⌘4)"
-      >
-        Largest files
-      </button>
+      {LENSES.map((l) => (
+        <button
+          key={l.id}
+          className="tog"
+          aria-pressed={props.lens === l.id}
+          disabled={props.searching}
+          onClick={() => props.onLens(l.id)}
+          title={`${l.label} (${l.key})`}
+        >
+          {l.label}
+        </button>
+      ))}
       <div className="vsw" role="group" aria-label="View">
         {VIEWS.map((v) => (
           <button
             key={v.id}
-            aria-pressed={props.view === v.id && !props.filesOnly && !props.searching}
+            aria-pressed={props.view === v.id && props.lens === null && !props.searching}
             aria-label={v.label}
             title={`${v.label} (${v.key})`}
             onClick={() => props.onView(v.id)}

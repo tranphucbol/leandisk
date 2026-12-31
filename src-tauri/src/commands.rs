@@ -1,5 +1,6 @@
 //! What the window can call. Arguments and results cross the bridge as camelCase JSON.
 
+use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -17,10 +18,13 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::access::{self, FullDiskAccess};
+use crate::builds::{self, BuildFiles, Checking, in_use::Running};
+use crate::docker::{self, DockerItem, DockerReport, DockerUsage};
 use crate::error::{Error, Result};
 use crate::menubar::{self, Display};
 use crate::scan::{self, Progress, Unreadable};
 use crate::tree::{FileRow, Kind, NodeInfo, NodeView, SearchResult, Tree};
+use crate::trees::Trees;
 use crate::volumes::{self, Place, Volume};
 
 pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(120);
@@ -32,13 +36,19 @@ const TOP_LEVEL_SHOWN: usize = 32;
 const SHARED_REFUSED: &str =
     "shared clone blocks are not a file; they free up once every clone sharing them is deleted";
 
+const OTHER_SCAN: &str = "The basket belongs to another scan. Nothing was deleted.";
+
 /// Why nothing under OrbStack's mount goes (decision 015).
 const DOCKER_REFUSED: &str = "Docker's data is browse only; remove it with docker or OrbStack";
 
 /// `u+rwx`: what listing a folder and unlinking its entries needs.
 const OWNER_ALL: u32 = 0o700;
 
-pub type SharedTree = Arc<RwLock<Option<Tree>>>;
+/// Asking which programs run costs a fraction of a second, so a long delete does it this often
+/// rather than for every item.
+const RUNNING_FRESH_FOR: Duration = Duration::from_secs(2);
+
+pub type SharedTrees = Arc<RwLock<Trees>>;
 
 struct ScanHandle {
     generation: u64,
@@ -47,7 +57,7 @@ struct ScanHandle {
 
 #[derive(Default)]
 pub struct AppState {
-    tree: SharedTree,
+    trees: SharedTrees,
     scan: Mutex<Option<ScanHandle>>,
     generation: AtomicU64,
 }
@@ -89,6 +99,8 @@ struct ScanDone {
     unreadable: Vec<Unreadable>,
     elapsed_ms: u64,
     cancelled: bool,
+    /// Generations of the earlier scans `show_scan` can still show.
+    kept: Vec<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
@@ -175,6 +187,20 @@ impl DeleteProgress {
     }
 }
 
+/// Runs `work` and calls `tell` every `PROGRESS_EVERY` until it ends.
+fn while_telling<T>(tell: impl Fn() + Send, work: impl FnOnce() -> T) -> T {
+    std::thread::scope(|scope| {
+        // Dropped when the work ends or panics, which wakes the ticker at once.
+        let (_running, ended) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            while ended.recv_timeout(PROGRESS_EVERY) == Err(RecvTimeoutError::Timeout) {
+                tell();
+            }
+        });
+        work()
+    })
+}
+
 /// Runs `f` on the blocking pool. A sync command runs on the main thread and freezes the window
 /// until it returns, and these wait on the file system or on another process.
 async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -204,7 +230,7 @@ pub fn start_scan(app: AppHandle, state: State<'_, AppState>, path: String) -> R
     }) {
         old.progress.cancel.store(true, Ordering::Relaxed);
     }
-    *state.tree.write() = None;
+    state.trees.write().put_away();
 
     std::thread::Builder::new()
         .name(format!("scan-{generation}"))
@@ -236,10 +262,10 @@ fn run_scan(app: AppHandle, generation: u64, path: PathBuf, progress: Arc<Progre
         Ok(scanned) => {
             root = scanned.root.to_string_lossy().into_owned();
             if !progress.cancelled() {
-                let tree = Tree::from_built(generation, scanned.root, scanned.built, scanned.nodes);
-                let mut slot = state.tree.write();
+                let tree = Tree::new(generation, scanned.root, scanned.arena);
+                let mut trees = state.trees.write();
                 if state.generation.load(Ordering::SeqCst) == generation {
-                    *slot = Some(tree);
+                    trees.add(tree);
                 }
             }
         }
@@ -268,6 +294,7 @@ fn run_scan(app: AppHandle, generation: u64, path: PathBuf, progress: Arc<Progre
             unreadable: progress.unreadable.lock().clone(),
             elapsed_ms: started.elapsed().as_millis() as u64,
             cancelled,
+            kept: state.trees.read().kept(),
             error,
         },
     );
@@ -281,10 +308,21 @@ pub fn cancel_scan(state: State<'_, AppState>) {
     }
 }
 
+/// Goes back to an earlier scan and stops one that runs. Returns a generation like `start_scan`:
+/// events with a lower one are stale.
+#[tauri::command]
+pub async fn show_scan(state: State<'_, AppState>, generation: u64) -> Result<u64> {
+    let mut trees = state.trees.write();
+    trees.show(generation)?;
+    if let Some(running) = state.scan.lock().take() {
+        running.progress.cancel.store(true, Ordering::Relaxed);
+    }
+    // Raised under the lock, so a scan ending now cannot take the place of the one shown.
+    Ok(state.generation.fetch_add(1, Ordering::SeqCst) + 1)
+}
+
 fn with_tree<T>(state: &AppState, f: impl FnOnce(&Tree) -> Result<T>) -> Result<T> {
-    let guard = state.tree.read();
-    let tree = guard.as_ref().ok_or(Error::NoScan)?;
-    f(tree)
+    f(state.trees.read().shown()?)
 }
 
 /// `minFraction` of the viewed node's size is the smallest slice shown on its own.
@@ -359,29 +397,76 @@ pub async fn full_disk_access() -> Result<FullDiskAccess> {
     off_main(|| Ok(access::full_disk_access())).await
 }
 
+/// The build folders and caches of the whole scan. Names are read under the tree's lock; git and
+/// the disk are asked after it is released. Sends `build-files-progress` while it runs.
+#[tauri::command]
+pub async fn build_files(app: AppHandle, state: State<'_, AppState>) -> Result<BuildFiles> {
+    let home = volumes::home().ok_or_else(|| Error::Msg("There is no home folder".to_owned()))?;
+    let trees = state.trees.clone();
+    off_main(move || {
+        let home = home.canonicalize().unwrap_or(home);
+        let (generation, found) = {
+            let guard = trees.read();
+            let tree = guard.shown()?;
+            (tree.generation, builds::candidates(tree, &home))
+        };
+        let progress = Checking::default();
+        let files = while_telling(
+            || {
+                let _ = app.emit("build-files-progress", progress.read());
+            },
+            || builds::verify(found, &progress),
+        )?;
+        if let Some(tree) = trees.write().get_mut(generation) {
+            // A list is read again after a delete, so ids join what this scan already suggested.
+            let listed = files.projects.iter().chain(&files.caches);
+            tree.suggested.extend(listed.map(|b| b.row.id));
+        }
+        Ok(files)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn docker_usage() -> Result<DockerUsage> {
+    off_main(|| docker::usage(&volumes::home().unwrap_or_default())).await
+}
+
+/// Removes through Docker, for good: Docker has no Trash (decision 019). Sends `docker-progress` as
+/// it goes; the report is the end of it.
+#[tauri::command]
+pub async fn docker_remove(app: AppHandle, items: Vec<DockerItem>) -> Result<DockerReport> {
+    let window = app.clone();
+    let report = off_main(move || {
+        docker::remove(&volumes::home().unwrap_or_default(), items, |step| {
+            let _ = window.emit("docker-progress", step);
+        })
+    })
+    .await;
+    tauri::async_runtime::spawn_blocking(move || menubar::refresh(&app));
+    report
+}
+
+/// `generation` is the scan the ids come from; nothing is deleted unless it is the one shown.
 /// Sends `delete-progress` while the delete runs; the report is the end of it.
 #[tauri::command]
 pub async fn delete_items(
     app: AppHandle,
     state: State<'_, AppState>,
+    generation: u64,
     ids: Vec<u32>,
     permanent: bool,
 ) -> Result<DeleteReport> {
-    let tree = state.tree.clone();
+    let trees = state.trees.clone();
     let window = app.clone();
     let report = off_main(move || {
         let progress = DeleteProgress::default();
-        std::thread::scope(|scope| {
-            // Dropped when the delete ends or panics, which wakes the ticker at once.
-            let (_running, ended) = mpsc::channel::<()>();
-            let (window, progress) = (&window, &progress);
-            scope.spawn(move || {
-                while ended.recv_timeout(PROGRESS_EVERY) == Err(RecvTimeoutError::Timeout) {
-                    let _ = window.emit("delete-progress", progress.read());
-                }
-            });
-            delete_from(&tree, &ids, permanent, progress)
-        })
+        while_telling(
+            || {
+                let _ = window.emit("delete-progress", progress.read());
+            },
+            || delete_from(&trees, generation, &ids, permanent, &progress),
+        )
     })
     .await;
     tauri::async_runtime::spawn_blocking(move || menubar::refresh(&app));
@@ -400,16 +485,22 @@ pub async fn set_menubar_preference(app: AppHandle, display: Display) -> Result<
     off_main(move || menubar::set_display(&app, display)).await
 }
 
-/// Deletes the basket and drops what went from the tree, unless a newer scan replaced it meanwhile.
+/// Deletes the basket and drops what went from every scan that holds it. Ids mean something only in
+/// the scan of `generation`, so with another one shown nothing is deleted. What `build_files` listed
+/// stays when a program started using it since.
 pub fn delete_from(
-    tree: &SharedTree,
+    trees: &SharedTrees,
+    generation: u64,
     ids: &[u32],
     permanent: bool,
     progress: &DeleteProgress,
 ) -> Result<DeleteReport> {
-    let (generation, root, items) = {
-        let guard = tree.read();
-        let tree = guard.as_ref().ok_or(Error::NoScan)?;
+    let (suggested, root, items) = {
+        let guard = trees.read();
+        let tree = guard.shown()?;
+        if tree.generation != generation {
+            return Err(Error::Msg(OTHER_SCAN.to_owned()));
+        }
         let items: Vec<(u32, PathBuf, u64, u64, Kind)> = tree
             .top_level(ids)
             .into_iter()
@@ -423,7 +514,12 @@ pub fn delete_from(
                 )
             })
             .collect();
-        (tree.generation, tree.root_path().to_path_buf(), items)
+        let suggested: HashSet<u32> = items
+            .iter()
+            .map(|&(id, ..)| id)
+            .filter(|id| tree.suggested.contains(id))
+            .collect();
+        (suggested, tree.root_path().to_path_buf(), items)
     };
 
     let total = items.iter().map(|(_, _, _, files, _)| files).sum();
@@ -441,14 +537,35 @@ pub fn delete_from(
         failed: Vec::new(),
         freed: 0,
     };
+    let mut gone = Vec::new();
+    let mut running: Option<(Instant, Result<Running>)> = None;
     for (id, path, size, files, kind) in items {
         ceiling += files;
+        let in_use = if suggested.contains(&id) {
+            if running
+                .as_ref()
+                .is_none_or(|(read, _)| read.elapsed() > RUNNING_FRESH_FOR)
+            {
+                running = Some((Instant::now(), Running::now()));
+            }
+            match &running {
+                Some((_, Ok(now))) => now.using(&path).map(|program| {
+                    format!("{program} is using this folder; quit it and try again")
+                }),
+                Some((_, Err(e))) => Some(e.to_string()),
+                None => None,
+            }
+        } else {
+            None
+        };
         let outcome = if path == root {
             Err("the scanned folder itself is never deleted".to_owned())
         } else if kind == Kind::Shared {
             Err(SHARED_REFUSED.to_owned())
         } else if volumes::holds_docker_data(&path) {
             Err(DOCKER_REFUSED.to_owned())
+        } else if let Some(refusal) = in_use {
+            Err(refusal)
         } else if permanent {
             remove(&path, &|| progress.removed_one(ceiling))
         } else {
@@ -458,6 +575,7 @@ pub fn delete_from(
             Ok(()) => {
                 report.deleted.push(id);
                 report.freed += size;
+                gone.push(path);
             }
             Err(error) => report.failed.push(Failed {
                 id,
@@ -469,12 +587,7 @@ pub fn delete_from(
         progress.files.store(ceiling, Ordering::Relaxed);
     }
 
-    let mut guard = tree.write();
-    if let Some(tree) = guard.as_mut()
-        && tree.generation == generation
-    {
-        tree.remove(&report.deleted);
-    }
+    trees.write().forget(&gone);
     Ok(report)
 }
 
@@ -599,16 +712,17 @@ mod tests {
     use super::*;
     use crate::tree::ROOT;
 
-    fn scanned(root: &Path) -> SharedTree {
+    fn scanned(root: &Path) -> SharedTrees {
         let s = scan::scan(root, &Progress::default()).unwrap();
-        Arc::new(RwLock::new(Some(Tree::from_built(
-            1, s.root, s.built, s.nodes,
-        ))))
+        let tree = Tree::new(1, s.root, s.arena);
+        let mut trees = Trees::default();
+        trees.add(tree);
+        Arc::new(RwLock::new(trees))
     }
 
-    fn id_of(tree: &SharedTree, name: &str) -> u32 {
+    fn id_of(tree: &SharedTrees, name: &str) -> u32 {
         let guard = tree.read();
-        let t = guard.as_ref().unwrap();
+        let t = guard.shown().unwrap();
         (0..t.node_count() as u32)
             .find(|&id| t.path(id).file_name().is_some_and(|n| n == name))
             .unwrap()
@@ -623,10 +737,16 @@ mod tests {
         std::fs::write(root.join("keep.bin"), vec![1u8; 10]).unwrap();
         let tree = scanned(root);
         let (dir, inner) = (id_of(&tree, "dir"), id_of(&tree, "inner.bin"));
-        let before = tree.read().as_ref().unwrap().size(ROOT);
+        let before = tree.read().shown().unwrap().size(ROOT);
 
-        let report =
-            delete_from(&tree, &[inner, dir, ROOT], true, &DeleteProgress::default()).unwrap();
+        let report = delete_from(
+            &tree,
+            1,
+            &[inner, dir, ROOT],
+            true,
+            &DeleteProgress::default(),
+        )
+        .unwrap();
 
         assert_eq!(report.deleted, vec![dir]);
         assert!(report.failed.is_empty());
@@ -634,7 +754,7 @@ mod tests {
         assert!(!root.join("dir").exists());
         assert!(root.join("keep.bin").exists());
         assert_eq!(
-            tree.read().as_ref().unwrap().size(ROOT),
+            tree.read().shown().unwrap().size(ROOT),
             before - report.freed
         );
     }
@@ -687,14 +807,14 @@ mod tests {
         let tree = scanned(root);
         let set = id_of(&tree, "set");
         let shared = id_of(&tree, scan::SHARED_NAME);
-        let shown = tree.read().as_ref().unwrap().size(set);
+        let shown = tree.read().shown().unwrap().size(set);
 
-        let refused = delete_from(&tree, &[shared], true, &DeleteProgress::default()).unwrap();
+        let refused = delete_from(&tree, 1, &[shared], true, &DeleteProgress::default()).unwrap();
         assert!(refused.deleted.is_empty());
         assert_eq!(refused.failed[0].error, SHARED_REFUSED);
         assert!(root.join("set/orig.bin").exists());
 
-        let report = delete_from(&tree, &[set], true, &DeleteProgress::default()).unwrap();
+        let report = delete_from(&tree, 1, &[set], true, &DeleteProgress::default()).unwrap();
         assert_eq!(report.deleted, vec![set]);
         assert_eq!(report.freed, shown);
         assert!(!root.join("set").exists());
@@ -719,7 +839,7 @@ mod tests {
         let tree = scanned(root);
         let pkg = id_of(&tree, "pkg@v1");
 
-        let report = delete_from(&tree, &[pkg], true, &DeleteProgress::default()).unwrap();
+        let report = delete_from(&tree, 1, &[pkg], true, &DeleteProgress::default()).unwrap();
         let mode = std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777;
         set_mode(&cache, 0o755);
 
@@ -731,6 +851,25 @@ mod tests {
     }
 
     #[test]
+    fn given_ids_from_a_scan_no_longer_shown_when_deleting_then_nothing_goes() {
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in ["a", "b"] {
+            std::fs::create_dir(tmp.path().join(dir)).unwrap();
+            std::fs::write(tmp.path().join(dir).join("f"), b"x").unwrap();
+        }
+        let trees = scanned(&tmp.path().join("a"));
+        let id = id_of(&trees, "f");
+        let s = scan::scan(&tmp.path().join("b"), &Progress::default()).unwrap();
+        trees.write().add(Tree::new(2, s.root, s.arena));
+
+        let refused = delete_from(&trees, 1, &[id], true, &DeleteProgress::default());
+
+        assert_eq!(refused.unwrap_err().to_string(), OTHER_SCAN);
+        assert!(tmp.path().join("a/f").exists());
+        assert!(tmp.path().join("b/f").exists());
+    }
+
+    #[test]
     fn given_a_vanished_file_when_deleted_then_it_is_reported_as_failed() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("gone.bin"), b"x").unwrap();
@@ -738,7 +877,7 @@ mod tests {
         let gone = id_of(&tree, "gone.bin");
         std::fs::remove_file(tmp.path().join("gone.bin")).unwrap();
 
-        let report = delete_from(&tree, &[gone], true, &DeleteProgress::default()).unwrap();
+        let report = delete_from(&tree, 1, &[gone], true, &DeleteProgress::default()).unwrap();
 
         assert!(report.deleted.is_empty());
         assert_eq!(report.failed.len(), 1);
@@ -784,10 +923,38 @@ mod tests {
         std::fs::remove_file(root.join("gone")).unwrap();
         let progress = DeleteProgress::default();
 
-        let report = delete_from(&tree, &ids, true, &progress).unwrap();
+        let report = delete_from(&tree, 1, &ids, true, &progress).unwrap();
 
         assert_eq!(report.deleted, vec![ids[0]]);
         assert_eq!(report.failed.len(), 1);
         assert_eq!(progress.read(), DeleteStep { files: 2, total: 2 });
+    }
+
+    #[test]
+    fn given_folder_in_use_since_listing_when_deleting_then_refused_and_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for dir in ["used", "free"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("a"), b"x").unwrap();
+        }
+        let tree = scanned(&root);
+        let (used, free) = (id_of(&tree, "used"), id_of(&tree, "free"));
+        let listed = [used, free];
+        tree.write().get_mut(1).unwrap().suggested.extend(listed);
+        let mut program = Command::new("/bin/sleep")
+            .arg("30")
+            .current_dir(root.join("used"))
+            .spawn()
+            .unwrap();
+
+        let report = delete_from(&tree, 1, &[used, free], true, &DeleteProgress::default());
+        program.kill().unwrap();
+        program.wait().unwrap();
+
+        let report = report.unwrap();
+        assert_eq!(report.deleted, vec![free]);
+        assert!(report.failed[0].error.starts_with("sleep is using"));
+        assert!(root.join("used/a").exists());
     }
 }

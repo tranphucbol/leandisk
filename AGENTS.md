@@ -35,6 +35,8 @@ In `src-tauri/`:
   check it arrived in `~/.Trash`, then remove that one folder again (`--keep` leaves it).
 - `cargo run --example access [-- --open]` - what the Full Disk Access check answers for this
   process; `--open` also opens System Settings at Full Disk Access the way the window's button does.
+- `cargo run --release --example build_files -- <folder> [--all | --json]` - what Build files would
+  suggest in a folder and what Docker holds unused, with the time each step took. Read-only.
 - `cargo run --example verify_update -- <leandisk.app.tar.gz> <version>` - check an update
   payload's `.sig` against the public key in `tauri.conf.json` and the version it was signed for.
 
@@ -62,8 +64,8 @@ check on the tagged commit.
 Most of a session's tokens go to finding code, not changing it.
 
 - Map unfamiliar code with one `explore` subagent using the brief below.
-- Read a file whole when it fits one read. The largest are `src/app.css` (1456 lines),
-  `src/App.tsx` (1183) and `src-tauri/src/update.rs` (1080, half of it tests).
+- Read a file whole when it fits one read. The largest are `src/app.css` (1786 lines),
+  `src/App.tsx` (1639) and `src-tauri/src/update.rs` (1133, half of it tests).
 - Send independent reads and searches in one turn.
 - Find a spot with `grep -n` and context lines, not `sed -n` windows.
 - Do not re-read a file unchanged since you last read it, even after compression.
@@ -82,9 +84,12 @@ src/                            the window (React 19, TypeScript, Vite)
   main.tsx                      React entry; loads design/tokens.css and app.css
   App.tsx                       the window's state: scan, zoom, basket, delete, palette, and which screen shows
   api.ts                        typed wrappers for every command and event; types mirror the Rust JSON
+  access.ts                     the folders macOS asks about or refuses without Full Disk Access
   screens.tsx                   Start (volumes, places), Ready and Scanning screens, the scan ribbon
   chrome.tsx                    title bar, source menu, crumbs, head with the view switch, footer
   views.tsx                     ribbon, list, treemap, sunburst, and the file table for largest files and search
+  builds.tsx                    Build files: idle projects, caches and Docker in groups that fold
+  rebuild.ts                    what Build files reads and adds up, and how its items are named
   floating.tsx                  tooltip, context menu, basket review, confirm, done, Full Disk Access
   palette.tsx                   the ⌘K command palette
   settings.tsx                  the Settings sheet (⌘,): theme, menu bar item, keep running, login, updates
@@ -100,15 +105,22 @@ src-tauri/                      the Rust side (crate leandisk_lib)
   src/lib.rs                    builder: dialog and updater plugins, state, command registration
   src/commands.rs               AppState, every #[tauri::command], scan events, delete_from
   src/scan.rs                   parallel scanner on its own rayon pool, Progress counters
+  src/arena.rs                  the scan's records and names, written as it walks, in memory or in mapped temporary files
   src/tree.rs                   arena Tree: views, info, largest files, search, removal
+  src/trees.rs                  the scan shown and the earlier ones kept to go back to
+  src/builds.rs                 folders a tool can make again: names and markers, caches, the proofs
+  src/builds/git.rs             asks git what is ignored and tracked, and when a project was last used
+  src/builds/in_use.rs          which running program uses a folder
+  src/docker.rs                 Docker's unused items over its socket: list and remove
   src/volumes.rs                mounted volumes (sysinfo) and quick places
   src/access.rs                 Full Disk Access check by probing a protected file
-  src/apfs.rs                   the one unsafe module: clone private sizes, a volume's used space
+  src/apfs.rs                   unsafe libc calls: folder listings, clone private sizes, a volume's used space
   src/update.rs                 self-update: install guards, status machine, menu items, 2-hour timer
   src/menubar.rs                the menu bar item: free-space title, low-space glyph, native menu, 60s refresh
   src/settings.rs               Settings… menu item, keep-running and open-at-login preferences
   src/error.rs                  Error enum, serialized to the window as a string
   examples/scan.rs              command-line scan for comparing with du, live top-level sizes
+  examples/build_files.rs       what Build files would suggest, read-only
   examples/trash_check.rs       moves a throwaway folder to the Trash through delete_from
   examples/clone_check.rs       clones in a throwaway folder: size shown against space freed
   examples/verify_update.rs     an update payload's signature against the committed public key
@@ -133,7 +145,10 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
   Disk Access is detected (007), the unsafe module (008), clones (009), self-update (010), releases
   and the update key (011), ad-hoc signing (012), the sealed bundle (013), the one-column window and
   the menu bar item (014), Docker's volumes (015), the counted delete (016), the Sunburst as the
-  first view (017). A new durable choice gets the next-numbered record from
+  first view (017), what counts as a build file (018), removing Docker data (019), asking before a
+  scan (020), reading a folder in one call (021), keeping the scan in a mapped file (022), writing
+  it during the walk (023), keeping earlier scans (024), warning before a scan
+  without Full Disk Access (025). A new durable choice gets the next-numbered record from
   `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
@@ -150,13 +165,17 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
   once (decision 005), and of an APFS clone only its private bytes, the shared ones counted once in
   a `Shared by clones` node (decision 009). Without clones totals equal `du -skx` on the same folder.
 - Nothing is deleted except through `delete_from`, which drops the root and nested ids, refuses the
-  scan root, and reports each item on its own (decision 006). Its guards fail closed: no tree, an
-  unknown id or the root path deletes nothing. Tests delete only inside temp dirs.
+  scan root, and reports each item on its own (decision 006). Its guards fail closed: no tree, ids
+  from a scan that is not the one shown (decision 024), an unknown id or the root path deletes nothing. Tests delete only inside temp dirs.
+- Build files suggests only what passes every check in decision 018; a new folder name or cache needs
+  the same proof, and anything unproven is left out, not listed with a warning.
+- Docker data goes only through `docker_remove`, never by force and never through files under
+  `~/OrbStack` (decision 019).
 - No magic literals: intervals, caps and paths are named constants at module scope (`PROGRESS_EVERY`
   in `src-tauri/src/commands.rs`, `MAX_ERROR_SAMPLES` and `DATA_VOLUME` in `src-tauri/src/scan.rs`).
-- `unsafe` is denied (`[lints.rust]` in `src-tauri/Cargo.toml`) except in `src-tauri/src/apfs.rs`,
-  where each block carries a `// SAFETY:` comment (clippy enforces it); a second unsafe module needs
-  its own record (decision 008).
+- `unsafe` is denied (`[lints.rust]` in `src-tauri/Cargo.toml`) except in `src-tauri/src/apfs.rs`
+  and `src-tauri/src/arena.rs`, where each block carries a `// SAFETY:` comment (clippy enforces it);
+  another unsafe module needs its own record (decisions 008, 022).
 - Formatting is the tools' job: `cargo fmt` for Rust, Prettier (`.prettierrc.json`) for the rest.
 
 New and changed code also follows these; existing code is not rewritten to meet them unless the

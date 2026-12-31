@@ -68,6 +68,9 @@ to 410,049,964 KiB in 95.9 s, 6,819,432 files, 311 errors, with 12,480,128 KiB i
 volume used 448,295,000 KiB. Before decision 009 the same disk scanned to about 676.9 GB, above
 the volume's 427.1 GB.
 
+Since decision 021 the same disk takes about half as long (2026-12-31): `/` scanned to
+399,471,912 KiB in 56.9 s, 8,271,298 files, 309 errors; the volume used 437,555,608 KiB.
+
 ## Clones, end to end
 
 ```sh

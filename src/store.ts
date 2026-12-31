@@ -5,6 +5,9 @@ import type { Item, VNode } from "./tree";
 /** The three ways to draw a folder; largest files and search are list filters on top of them. */
 export type ViewName = "list" | "map" | "rings";
 
+/** The lists that replace the view: the scan's largest files, or what tools can make again. */
+export type Lens = "files" | "builds";
+
 /** What every view needs from the window: the basket, the selection, the pointer and navigation. */
 export interface Ctx {
   home: string;
