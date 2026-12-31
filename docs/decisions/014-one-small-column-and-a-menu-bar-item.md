@@ -1,6 +1,6 @@
 # 014: The window is one small column, and leandisk lives in the menu bar
 
-Status: Accepted
+Status: Accepted. Amended by 017
 
 ## Decision
 

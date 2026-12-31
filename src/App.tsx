@@ -182,7 +182,7 @@ export default function App() {
   const [rootId, setRootId] = useState(ROOT);
   const [back, setBack] = useState<number[]>([]);
   const [fwd, setFwd] = useState<number[]>([]);
-  const [view, setView] = useState<ViewName>("list");
+  const [view, setView] = useState<ViewName>("rings");
   const [filesOnly, setFilesOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);

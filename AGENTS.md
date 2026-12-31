@@ -132,9 +132,9 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
   split (003), the tree model (004), how a size is counted (005), how deletion works (006), how Full
   Disk Access is detected (007), the unsafe module (008), clones (009), self-update (010), releases
   and the update key (011), ad-hoc signing (012), the sealed bundle (013), the one-column window and
-  the menu bar item (014), Docker's volumes (015), the counted delete (016). A new durable choice gets
-  the next-numbered record from `docs/decisions/TEMPLATE.md`, listed in the index, stating what it
-  costs.
+  the menu bar item (014), Docker's volumes (015), the counted delete (016), the Sunburst as the
+  first view (017). A new durable choice gets the next-numbered record from
+  `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
 - macOS facilities are called directly, with no `cfg` branches or fallbacks for other platforms
