@@ -28,6 +28,9 @@ const TOP_LEVEL_SHOWN: usize = 32;
 const SHARED_REFUSED: &str =
     "shared clone blocks are not a file; they free up once every clone sharing them is deleted";
 
+/// Why nothing under OrbStack's mount goes (decision 015).
+const DOCKER_REFUSED: &str = "Docker's data is browse only; remove it with docker or OrbStack";
+
 /// `u+rwx`: what listing a folder and unlinking its entries needs.
 const OWNER_ALL: u32 = 0o700;
 
@@ -376,6 +379,8 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
             Err("the scanned folder itself is never deleted".to_owned())
         } else if kind == Kind::Shared {
             Err(SHARED_REFUSED.to_owned())
+        } else if volumes::holds_docker_data(&path) {
+            Err(DOCKER_REFUSED.to_owned())
         } else if permanent {
             remove(&path)
         } else {

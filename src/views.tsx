@@ -21,7 +21,7 @@ import {
 import { plural, sizeParts } from "./format";
 import { distance, easing, navAnimates, play, reduced, token, tween } from "./motion";
 import { useBox, type Ctx } from "./store";
-import { SHARED_NOTE, parentPath, squarify, tilde, toItem, type Item, type Rect, type VNode } from "./tree";
+import { SHARED_NOTE, lockNote, parentPath, squarify, tilde, toItem, type Item, type Rect, type VNode } from "./tree";
 import { Icon, Marked, Size, TailPath } from "./ui";
 
 const at = (e: ReactMouseEvent) => ({ x: e.clientX, y: e.clientY });
@@ -75,7 +75,7 @@ function crossfade(el: Element | null, dur: number) {
   if (el) play(el, [{ opacity: 0 }, { opacity: 1 }], dur);
 }
 
-/** A row's basket control: `+` while hovered or selected, a tick once in, a lock for what macOS needs. */
+/** A row's basket control: `+` while hovered or selected, a tick once in, a lock for what never goes in. */
 export function RowBasket({ ctx, item }: { ctx: Ctx; item: Item }) {
   if (item.kind === "shared")
     return (
@@ -83,12 +83,14 @@ export function RowBasket({ ctx, item }: { ctx: Ctx; item: Item }) {
         <Icon name="clones" size={14} />
       </span>
     );
-  if (ctx.locked(item.path))
+  if (ctx.locked(item.path)) {
+    const note = lockNote(item.path, ctx.home);
     return (
-      <span className="rb lock" title="Part of macOS" role="img" aria-label="Part of macOS">
+      <span className="rb lock" title={note} role="img" aria-label={note}>
         <Icon name="lock" size={14} />
       </span>
     );
+  }
   const by = ctx.covered(item.path);
   const inside = by !== undefined && by.id !== item.id;
   return (

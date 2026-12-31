@@ -65,7 +65,7 @@ import { Ready, ScanBar, Scanning, Start } from "./screens";
 import type { Ctx, ViewName } from "./store";
 import { SettingsSheet } from "./settings";
 import { SYSTEM_THEME, THEMES, useTheme } from "./theme";
-import { baseName, coveredBy, isProtected, link, tilde, toItem, type Item, type VNode } from "./tree";
+import { baseName, coveredBy, isProtected, link, lockNote, tilde, toItem, type Item, type VNode } from "./tree";
 import { Icon, Size, TailPath } from "./ui";
 import { FileTable, ListView, Ribbon, SunburstView, TreemapView, type ListRow } from "./views";
 
@@ -389,11 +389,13 @@ export default function App() {
 
   const beginScan = useCallback(
     (path: string) => {
+      const vol = wholeVolume(path);
       setScan({
         path,
         name: nameOf(path),
         started: Date.now(),
-        used: wholeVolume(path)?.used ?? null,
+        // A browse-only volume's figure covers more than the folder scanned (decision 015).
+        used: vol && !vol.browseOnly ? vol.used : null,
       });
       setReady(null);
       setPhase("scanning");
@@ -1177,7 +1179,7 @@ export default function App() {
           item={menuItem}
           x={menu.x}
           y={menu.y}
-          locked={locked(menuItem.path)}
+          locked={locked(menuItem.path) ? lockNote(menuItem.path, home) : null}
           shared={menuItem.kind === "shared"}
           inBasket={!!menuCover}
           coveredByParent={menuCover !== undefined && menuCover.id !== menuItem.id}

@@ -49,9 +49,22 @@ export function tilde(path: string, home: string): string {
 const PROTECTED_TREES = ["/System", "/private/var/vm", "/private/var/db", "/usr", "/bin", "/sbin"];
 const PROTECTED_EXACT = ["/", "/Users", "/Applications", "/Library", "/private", "/private/var", "/Volumes"];
 
-/** Parts of macOS and the folders that hold everyone's data; none of them can go in the basket. */
+/** Where OrbStack mounts Docker's data in the home folder; `volumes.rs` holds the same name. */
+const ORBSTACK_MOUNT = "OrbStack";
+
+function isDocker(path: string, home: string): boolean {
+  const mount = joinPath(home, ORBSTACK_MOUNT);
+  return home !== "" && (path === mount || path.startsWith(`${mount}/`));
+}
+
+/** Said on a locked item, in place of its basket control. */
+export function lockNote(path: string, home: string): string {
+  return isDocker(path, home) ? "Docker data, browse only" : "Part of macOS";
+}
+
+/** Docker's data (decision 015), parts of macOS and the folders that hold everyone's data; none of them can go in the basket. */
 export function isProtected(path: string, home: string): boolean {
-  if (PROTECTED_EXACT.includes(path) || path === home) return true;
+  if (PROTECTED_EXACT.includes(path) || path === home || isDocker(path, home)) return true;
   // Everything at the top of the startup disk belongs to macOS or to every user (etc, tmp, opt).
   if (path.lastIndexOf("/") === 0) return true;
   return PROTECTED_TREES.some((p) => path === p || path.startsWith(`${p}/`));

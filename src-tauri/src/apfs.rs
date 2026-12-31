@@ -89,29 +89,46 @@ pub fn share(dir: &File, name: &OsStr) -> io::Result<Option<Share>> {
     }))
 }
 
-/// The buffer getattrlist(2) fills for `ATTR_VOL_SPACEUSED`.
+/// The buffer getattrlist(2) fills for `SPACE`, each attribute in bit order.
 #[repr(C, packed(4))]
 #[derive(Default)]
-struct SpaceUsed {
+struct SpaceReply {
     length: u32,
+    total: libc::off_t,
+    available: libc::off_t,
     used: libc::off_t,
+}
+
+const SPACE: libc::attrgroup_t =
+    libc::ATTR_VOL_SIZE | libc::ATTR_VOL_SPACEAVAIL | libc::ATTR_VOL_SPACEUSED;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Space {
+    pub total: u64,
+    pub available: u64,
+    pub used: u64,
 }
 
 /// Bytes the volume mounted at `mount` uses itself, the Used column of `df`. On APFS statfs gives
 /// the whole container's blocks and free space, shared by every volume in it, so only the volume's
 /// own attribute tells one volume apart. `mount` must be the volume's root.
 pub fn volume_used(mount: &Path) -> io::Result<u64> {
+    volume_space(mount).map(|s| s.used)
+}
+
+/// The size, free space and used space of the volume mounted at `mount`, its root.
+pub fn volume_space(mount: &Path) -> io::Result<Space> {
     let mount = CString::new(mount.as_os_str().as_bytes())?;
     let mut request = libc::attrlist {
         bitmapcount: libc::ATTR_BIT_MAP_COUNT,
         reserved: 0,
         commonattr: 0,
-        volattr: libc::ATTR_VOL_INFO | libc::ATTR_VOL_SPACEUSED,
+        volattr: libc::ATTR_VOL_INFO | SPACE,
         dirattr: 0,
         fileattr: 0,
         forkattr: 0,
     };
-    let mut reply = SpaceUsed::default();
+    let mut reply = SpaceReply::default();
     // SAFETY: `mount` is NUL-terminated and lives across the call; `request` and `reply` are live
     // locals, and the size passed is `reply`'s own, so the kernel writes only inside it.
     let rc = unsafe {
@@ -119,14 +136,19 @@ pub fn volume_used(mount: &Path) -> io::Result<u64> {
             mount.as_ptr(),
             (&raw mut request).cast(),
             (&raw mut reply).cast(),
-            size_of::<SpaceUsed>(),
+            size_of::<SpaceReply>(),
             0,
         )
     };
     if rc != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(u64::try_from(reply.used).unwrap_or(0))
+    let bytes = |n: libc::off_t| u64::try_from(n).unwrap_or(0);
+    Ok(Space {
+        total: bytes(reply.total),
+        available: bytes(reply.available),
+        used: bytes(reply.used),
+    })
 }
 
 #[cfg(test)]
@@ -191,5 +213,12 @@ mod tests {
         let data = volume_used(Path::new(crate::scan::DATA_VOLUME)).unwrap();
         let system = volume_used(Path::new("/")).unwrap();
         assert!(system > 0 && data > system, "system {system}, data {data}");
+    }
+
+    #[test]
+    fn given_the_data_volume_when_asking_its_space_then_used_and_free_fit_in_the_total() {
+        let space = volume_space(Path::new(crate::scan::DATA_VOLUME)).unwrap();
+        assert!(space.used > 0 && space.available > 0, "{space:?}");
+        assert!(space.used + space.available <= space.total, "{space:?}");
     }
 }

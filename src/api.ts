@@ -18,6 +18,8 @@ export interface Volume {
   used: number;
   isRemovable: boolean;
   isReadOnly: boolean;
+  /** Another program's files: scanned and shown, never deleted (decision 015). */
+  browseOnly: boolean;
 }
 
 export interface Place {

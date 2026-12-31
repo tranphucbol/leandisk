@@ -28,3 +28,4 @@ Code, plans and other docs cite a record as `(decision NNN)` next to the rule it
 | 012 | [Releases are ad-hoc signed, without an Apple Developer ID](012-releases-are-ad-hoc-signed.md)                                                      |
 | 013 | [The release bundle is sealed with an ad-hoc signature](013-the-release-bundle-is-sealed-with-an-ad-hoc-signature.md)                               |
 | 014 | [The window is one small column, and leandisk lives in the menu bar](014-one-small-column-and-a-menu-bar-item.md)                                   |
+| 015 | [OrbStack's Docker volumes are listed to browse, never to delete](015-docker-volumes-are-listed-to-browse-only.md)                                  |

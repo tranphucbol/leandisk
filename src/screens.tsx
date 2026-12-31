@@ -61,6 +61,7 @@ export function Start(props: {
               <span className="t">
                 {v.name}
                 {v.isReadOnly && v.mountPoint !== STARTUP_MOUNT ? <span className="pill">Read only</span> : null}
+                {v.browseOnly ? <span className="pill">Browse only</span> : null}
               </span>
               <Last scan={last.get(v.mountPoint)} now={now} />
             </span>

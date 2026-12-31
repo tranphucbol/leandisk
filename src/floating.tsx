@@ -62,7 +62,8 @@ export function Menu(props: {
   item: Item;
   x: number;
   y: number;
-  locked: boolean;
+  /** Why the item never goes in the basket, or null when it can. */
+  locked: string | null;
   shared: boolean;
   inBasket: boolean;
   coveredByParent: boolean;
@@ -90,7 +91,7 @@ export function Menu(props: {
         </button>
       ) : props.locked ? (
         <button role="menuitem" disabled>
-          Part of macOS
+          {props.locked}
         </button>
       ) : (
         <button role="menuitem" disabled={props.coveredByParent} onClick={props.onToggle}>
