@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use leandisk_lib::commands::delete_from;
+use leandisk_lib::commands::{DeleteProgress, delete_from};
 use leandisk_lib::scan::{Progress, scan};
 use leandisk_lib::tree::Tree;
 use parking_lot::RwLock;
@@ -43,7 +43,8 @@ fn main() {
         .expect("basket folder in the tree");
     let shared = Arc::new(RwLock::new(Some(tree)));
 
-    let report = delete_from(&shared, &[id], false).expect("delete_from");
+    let report =
+        delete_from(&shared, &[id], false, &DeleteProgress::default()).expect("delete_from");
     println!(
         "report   deleted {:?}, failed {:?}, freed {} bytes",
         report.deleted, report.failed, report.freed

@@ -1542,6 +1542,17 @@ button.rowbtn:hover:not([disabled]) {
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
+.del-prog {
+  margin-top: var(--s3);
+}
+.del-prog .ribbon {
+  margin: 0;
+}
+.del-prog p {
+  margin: var(--s2) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
 .pop {
   position: absolute;
   z-index: 45;

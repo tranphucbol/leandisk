@@ -29,3 +29,4 @@ Code, plans and other docs cite a record as `(decision NNN)` next to the rule it
 | 013 | [The release bundle is sealed with an ad-hoc signature](013-the-release-bundle-is-sealed-with-an-ad-hoc-signature.md)                               |
 | 014 | [The window is one small column, and leandisk lives in the menu bar](014-one-small-column-and-a-menu-bar-item.md)                                   |
 | 015 | [OrbStack's Docker volumes are listed to browse, never to delete](015-docker-volumes-are-listed-to-browse-only.md)                                  |
+| 016 | [A permanent delete walks the folder itself, to count files as they go](016-a-permanent-delete-walks-the-folder-itself-to-count-files.md)           |

@@ -41,6 +41,16 @@ folder did not move. Nothing else in the Trash is read or touched.
 
 Permanent deletion is checked by the automated tests; do not exercise it by hand outside `$TMPDIR`.
 
+To see its progress bar (decision 016), the folder needs many files, since the bar counts files and
+a few vanish before it draws. In step 1 also run:
+
+```sh
+mkdir "$T/many" && (cd "$T/many" && seq 100000 | xargs touch)
+```
+
+Then delete `many` with **Delete permanently…**. The dialog reads "Deleting many", the count climbs
+to the scan's 100,000, and it closes on "Deleted" by itself.
+
 ## What must never happen
 
 - The scan root itself is deleted, or its children are deleted when the root is in the basket

@@ -12,6 +12,7 @@ import {
   menubarPreference,
   nodeInfo,
   nodeView,
+  onDeleteProgress,
   onMenubarAction,
   onOpenSettings,
   onMenubarChanged,
@@ -29,6 +30,7 @@ import {
   setMenubarPreference,
   startScan,
   updateStatus,
+  type DeleteProgress,
   type FileRow,
   type FullDiskAccess,
   type MenubarAction,
@@ -203,6 +205,7 @@ export default function App() {
   const [sourceOpen, setSourceOpen] = useState(false);
   const [palette, setPalette] = useState<Action[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleted, setDeleted] = useState<DeleteProgress | null>(null);
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [update, setUpdate] = useState<UpdateStatus>({ phase: "idle" });
   const [answer, setAnswer] = useState<UpdateAnswerStatus | null>(null);
@@ -300,8 +303,10 @@ export default function App() {
       setPhase("results");
       refreshVolumes();
     });
+    const deleteOff = onDeleteProgress(setDeleted);
     return () => {
       window.removeEventListener("focus", refreshVolumes);
+      deleteOff.then((off) => off(), fail);
       progressOff.then((off) => off(), fail);
       doneOff.then((off) => off(), fail);
     };
@@ -663,6 +668,7 @@ export default function App() {
       if (!items.length || busy) return;
       const before = scanVolume?.available ?? null;
       setBusy(true);
+      setDeleted(null);
       deleteItems(
         items.map((b) => b.id),
         mode === "delete",
@@ -1096,6 +1102,7 @@ export default function App() {
           run={lastRun}
           volume={scanVolume}
           busy={busy}
+          progress={deleted}
           home={home}
           onRetry={(item) => remove(lastRun.mode, [item], true)}
           onReveal={(path) => run(reveal(path))}
@@ -1220,6 +1227,7 @@ export default function App() {
           items={basketItems}
           total={basketSize}
           busy={busy}
+          progress={deleted}
           onCancel={() => setConfirming(busy)}
           onDelete={() => remove("delete", basketItems)}
         />

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { FullDiskAccess, Ineligibility, Unreadable, UpdateStatus, Volume } from "./api";
+import type { DeleteProgress, FullDiskAccess, Ineligibility, Unreadable, UpdateStatus, Volume } from "./api";
 import { formatCount, plural, sizeText } from "./format";
 import { SHARED_NOTE, parentPath, tilde, type Item } from "./tree";
 import { Capacity, Icon, Size, TailPath } from "./ui";
@@ -180,6 +180,28 @@ export function Review(props: {
   );
 }
 
+/** A bar and a count of files; it sweeps until the first count arrives. */
+function DeleteBar({ progress }: { progress: DeleteProgress | null }) {
+  const share = progress && progress.total > 0 ? progress.files / progress.total : null;
+  return (
+    <div className="del-prog">
+      <div
+        className={share === null ? "ribbon scan open" : "ribbon scan"}
+        role="progressbar"
+        aria-label="Delete progress"
+        aria-valuenow={share === null ? undefined : Math.round(share * 100)}
+      >
+        <i style={share === null ? undefined : { transform: `scaleX(${share})` }} />
+      </div>
+      <p className="num">
+        {progress && share !== null
+          ? `${formatCount(progress.files)} of ${plural(progress.total, "file")} deleted`
+          : "Starting…"}
+      </p>
+    </div>
+  );
+}
+
 export interface LastRun {
   mode: "trash" | "delete";
   items: Item[];
@@ -194,6 +216,7 @@ export function Done(props: {
   run: LastRun;
   volume: Volume | null;
   busy: boolean;
+  progress: DeleteProgress | null;
   home: string;
   onRetry: (item: Item) => void;
   onReveal: (path: string) => void;
@@ -219,6 +242,7 @@ export function Done(props: {
       <p className="quiet" style={{ marginTop: "var(--s1)" }}>
         {formatCount(run.done.length)} of {plural(run.items.length, "item")}
       </p>
+      {props.busy && !trash ? <DeleteBar progress={props.progress} /> : null}
       {v ? (
         <div className="proj">
           <div className="l1">
@@ -316,12 +340,14 @@ export function ConfirmDelete(props: {
   items: Item[];
   total: number;
   busy: boolean;
+  progress: DeleteProgress | null;
   onCancel: () => void;
   onDelete: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => cancel.current?.focus(), []);
   const n = props.items.length;
+  const what = n === 1 ? props.items[0].name : `${formatCount(n)} items`;
   return (
     <div className="scrim" onClick={props.onCancel}>
       <div
@@ -332,11 +358,15 @@ export function ConfirmDelete(props: {
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => trapFocus(e)}
       >
-        <h2 id="dlg-t">Delete {n === 1 ? props.items[0].name : `${formatCount(n)} items`} permanently?</h2>
-        <p>
-          {sizeText(props.total)} will be erased now. {n === 1 ? "It won’t" : "These items won’t"} go to the Trash, and
-          you can’t undo this.
-        </p>
+        <h2 id="dlg-t">{props.busy ? `Deleting ${what}` : `Delete ${what} permanently?`}</h2>
+        {props.busy ? (
+          <DeleteBar progress={props.progress} />
+        ) : (
+          <p>
+            {sizeText(props.total)} will be erased now. {n === 1 ? "It won’t" : "These items won’t"} go to the Trash,
+            and you can’t undo this.
+          </p>
+        )}
         <ul>
           {props.items.slice(0, 3).map((b) => (
             <li key={b.id}>

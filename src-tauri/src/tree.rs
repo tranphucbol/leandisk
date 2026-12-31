@@ -227,6 +227,10 @@ impl Tree {
         self.entries[id as usize].size
     }
 
+    pub fn files(&self, id: u32) -> u64 {
+        self.entries[id as usize].files
+    }
+
     pub fn kind(&self, id: u32) -> Kind {
         self.entries[id as usize].kind
     }

@@ -86,6 +86,12 @@ export interface DeleteReport {
   freed: number;
 }
 
+/** Files removed so far, of those the scan counted in the basket. */
+export interface DeleteProgress {
+  files: number;
+  total: number;
+}
+
 /** A subfolder of the scan root and the bytes found in it so far. */
 export interface TopLevel {
   name: string;
@@ -166,6 +172,9 @@ export const fullDiskAccess = () => invoke<FullDiskAccess>("full_disk_access");
 /** Moves the basket to the Trash, or deletes it for good when `permanent`. */
 export const deleteItems = (ids: number[], permanent: boolean) =>
   invoke<DeleteReport>("delete_items", { ids, permanent });
+/** Arrives while `deleteItems` runs; a delete that ends quickly sends none. */
+export const onDeleteProgress = (handler: (p: DeleteProgress) => void): Promise<UnlistenFn> =>
+  listen<DeleteProgress>("delete-progress", (e) => handler(e.payload));
 
 export const onScanProgress = (handler: (p: ScanProgress) => void): Promise<UnlistenFn> =>
   listen<ScanProgress>("scan-progress", (e) => handler(e.payload));

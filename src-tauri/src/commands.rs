@@ -1,14 +1,18 @@
 //! What the window can call. Arguments and results cross the bridge as camelCase JSON.
 
 use std::io::ErrorKind;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, openat, statat, unlinkat};
+use rustix::io::Errno;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -139,6 +143,36 @@ pub struct DeleteReport {
     pub deleted: Vec<u32>,
     pub failed: Vec<Failed>,
     pub freed: u64,
+}
+
+/// How far a delete has come, counted in files because unlinking takes time per file, not per byte.
+#[derive(Default)]
+pub struct DeleteProgress {
+    files: AtomicU64,
+    /// What the scan counted in the whole basket.
+    total: AtomicU64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct DeleteStep {
+    files: u64,
+    total: u64,
+}
+
+impl DeleteProgress {
+    /// Files added since the scan are in no total, so the count stops at `ceiling`.
+    fn removed_one(&self, ceiling: u64) {
+        if self.files.load(Ordering::Relaxed) < ceiling {
+            self.files.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn read(&self) -> DeleteStep {
+        DeleteStep {
+            files: self.files.load(Ordering::Relaxed),
+            total: self.total.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// Runs `f` on the blocking pool. A sync command runs on the main thread and freezes the window
@@ -325,6 +359,7 @@ pub async fn full_disk_access() -> Result<FullDiskAccess> {
     off_main(|| Ok(access::full_disk_access())).await
 }
 
+/// Sends `delete-progress` while the delete runs; the report is the end of it.
 #[tauri::command]
 pub async fn delete_items(
     app: AppHandle,
@@ -333,7 +368,22 @@ pub async fn delete_items(
     permanent: bool,
 ) -> Result<DeleteReport> {
     let tree = state.tree.clone();
-    let report = off_main(move || delete_from(&tree, &ids, permanent)).await;
+    let window = app.clone();
+    let report = off_main(move || {
+        let progress = DeleteProgress::default();
+        std::thread::scope(|scope| {
+            // Dropped when the delete ends or panics, which wakes the ticker at once.
+            let (_running, ended) = mpsc::channel::<()>();
+            let (window, progress) = (&window, &progress);
+            scope.spawn(move || {
+                while ended.recv_timeout(PROGRESS_EVERY) == Err(RecvTimeoutError::Timeout) {
+                    let _ = window.emit("delete-progress", progress.read());
+                }
+            });
+            delete_from(&tree, &ids, permanent, progress)
+        })
+    })
+    .await;
     tauri::async_runtime::spawn_blocking(move || menubar::refresh(&app));
     report
 }
@@ -351,17 +401,34 @@ pub async fn set_menubar_preference(app: AppHandle, display: Display) -> Result<
 }
 
 /// Deletes the basket and drops what went from the tree, unless a newer scan replaced it meanwhile.
-pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<DeleteReport> {
+pub fn delete_from(
+    tree: &SharedTree,
+    ids: &[u32],
+    permanent: bool,
+    progress: &DeleteProgress,
+) -> Result<DeleteReport> {
     let (generation, root, items) = {
         let guard = tree.read();
         let tree = guard.as_ref().ok_or(Error::NoScan)?;
-        let items: Vec<(u32, PathBuf, u64, Kind)> = tree
+        let items: Vec<(u32, PathBuf, u64, u64, Kind)> = tree
             .top_level(ids)
             .into_iter()
-            .map(|id| (id, tree.path(id), tree.size(id), tree.kind(id)))
+            .map(|id| {
+                (
+                    id,
+                    tree.path(id),
+                    tree.size(id),
+                    tree.files(id),
+                    tree.kind(id),
+                )
+            })
             .collect();
         (tree.generation, tree.root_path().to_path_buf(), items)
     };
+
+    let total = items.iter().map(|(_, _, _, files, _)| files).sum();
+    progress.total.store(total, Ordering::Relaxed);
+    let mut ceiling = 0;
 
     let mut trash = trash::TrashContext::default();
     {
@@ -374,7 +441,8 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
         failed: Vec::new(),
         freed: 0,
     };
-    for (id, path, size, kind) in items {
+    for (id, path, size, files, kind) in items {
+        ceiling += files;
         let outcome = if path == root {
             Err("the scanned folder itself is never deleted".to_owned())
         } else if kind == Kind::Shared {
@@ -382,7 +450,7 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
         } else if volumes::holds_docker_data(&path) {
             Err(DOCKER_REFUSED.to_owned())
         } else if permanent {
-            remove(&path)
+            remove(&path, &|| progress.removed_one(ceiling))
         } else {
             trash.delete(&path).map_err(|e| e.to_string())
         };
@@ -397,6 +465,8 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
                 error,
             }),
         }
+        // A failed item, or one moved to the Trash whole, is behind us too.
+        progress.files.store(ceiling, Ordering::Relaxed);
     }
 
     let mut guard = tree.write();
@@ -408,31 +478,79 @@ pub fn delete_from(tree: &SharedTree, ids: &[u32], permanent: bool) -> Result<De
     Ok(report)
 }
 
-fn remove(path: &Path) -> std::result::Result<(), String> {
-    match remove_once(path) {
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => remove_read_only(path),
+/// Calls `removed` after each file it unlinks.
+fn remove(path: &Path, removed: &dyn Fn()) -> std::result::Result<(), String> {
+    match remove_once(path, removed) {
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => remove_read_only(path, removed),
         other => other.map_err(|e| e.to_string()),
     }
 }
 
-fn remove_once(path: &Path) -> std::io::Result<()> {
+fn remove_once(path: &Path, removed: &dyn Fn()) -> std::io::Result<()> {
     if std::fs::symlink_metadata(path)?.is_dir() {
-        std::fs::remove_dir_all(path)
+        remove_dir(CWD, path, removed)?;
     } else {
-        std::fs::remove_file(path)
+        std::fs::remove_file(path)?;
+        removed();
     }
+    Ok(())
+}
+
+/// `std::fs::remove_dir_all`, which cannot say how far it is (decision 016). Like it, each folder is
+/// opened through its parent's handle and never through a symlink, so a folder swapped for a link
+/// while the delete runs does not lead it elsewhere.
+fn remove_dir<P: rustix::path::Arg + Copy>(
+    parent: BorrowedFd<'_>,
+    name: P,
+    removed: &dyn Fn(),
+) -> rustix::io::Result<()> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let dir = openat(parent, name, flags, Mode::empty())?;
+    // Read whole before unlinking: removing entries while listing can make the listing skip some.
+    let entries = Dir::read_from(&dir)?.collect::<rustix::io::Result<Vec<_>>>()?;
+    for entry in &entries {
+        let child = entry.file_name();
+        if child == c"." || child == c".." {
+            continue;
+        }
+        let outcome = is_dir(dir.as_fd(), entry).and_then(|is_dir| {
+            if is_dir {
+                remove_dir(dir.as_fd(), child, removed)
+            } else {
+                unlinkat(&dir, child, AtFlags::empty()).inspect(|()| removed())
+            }
+        });
+        match outcome {
+            // Another process removed it first.
+            Err(Errno::NOENT) => {}
+            other => other?,
+        }
+    }
+    unlinkat(parent, name, AtFlags::REMOVEDIR)
+}
+
+fn is_dir(dir: BorrowedFd<'_>, entry: &rustix::fs::DirEntry) -> rustix::io::Result<bool> {
+    let kind = match entry.file_type() {
+        // Some file systems leave the type out of the listing.
+        FileType::Unknown => {
+            let stat = statat(dir, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW)?;
+            FileType::from_raw_mode(stat.st_mode)
+        }
+        kind => kind,
+    };
+    Ok(kind == FileType::Directory)
 }
 
 /// Unlinking needs write access to the folder holding the entry, and caches such as Go's module
 /// cache are read-only all the way down, where `rm -rf` fails too. Folders inside the item go with
 /// it; the parent stays, so its mode is put back.
-fn remove_read_only(path: &Path) -> std::result::Result<(), String> {
+fn remove_read_only(path: &Path, removed: &dyn Fn()) -> std::result::Result<(), String> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
     let restore = match parent {
         Some(parent) => writable(parent)?.map(|mode| (parent, mode)),
         None => None,
     };
-    let outcome = unlock(path).and_then(|()| remove_once(path).map_err(|e| e.to_string()));
+    let outcome = unlock(path).and_then(|()| remove_once(path, removed).map_err(|e| e.to_string()));
     if let Some((parent, mode)) = restore {
         std::fs::set_permissions(parent, std::fs::Permissions::from_mode(mode))
             .map_err(|e| format!("{e} restoring the mode of {}", parent.display()))?;
@@ -507,7 +625,8 @@ mod tests {
         let (dir, inner) = (id_of(&tree, "dir"), id_of(&tree, "inner.bin"));
         let before = tree.read().as_ref().unwrap().size(ROOT);
 
-        let report = delete_from(&tree, &[inner, dir, ROOT], true).unwrap();
+        let report =
+            delete_from(&tree, &[inner, dir, ROOT], true, &DeleteProgress::default()).unwrap();
 
         assert_eq!(report.deleted, vec![dir]);
         assert!(report.failed.is_empty());
@@ -570,12 +689,12 @@ mod tests {
         let shared = id_of(&tree, scan::SHARED_NAME);
         let shown = tree.read().as_ref().unwrap().size(set);
 
-        let refused = delete_from(&tree, &[shared], true).unwrap();
+        let refused = delete_from(&tree, &[shared], true, &DeleteProgress::default()).unwrap();
         assert!(refused.deleted.is_empty());
         assert_eq!(refused.failed[0].error, SHARED_REFUSED);
         assert!(root.join("set/orig.bin").exists());
 
-        let report = delete_from(&tree, &[set], true).unwrap();
+        let report = delete_from(&tree, &[set], true, &DeleteProgress::default()).unwrap();
         assert_eq!(report.deleted, vec![set]);
         assert_eq!(report.freed, shown);
         assert!(!root.join("set").exists());
@@ -600,7 +719,7 @@ mod tests {
         let tree = scanned(root);
         let pkg = id_of(&tree, "pkg@v1");
 
-        let report = delete_from(&tree, &[pkg], true).unwrap();
+        let report = delete_from(&tree, &[pkg], true, &DeleteProgress::default()).unwrap();
         let mode = std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777;
         set_mode(&cache, 0o755);
 
@@ -619,10 +738,56 @@ mod tests {
         let gone = id_of(&tree, "gone.bin");
         std::fs::remove_file(tmp.path().join("gone.bin")).unwrap();
 
-        let report = delete_from(&tree, &[gone], true).unwrap();
+        let report = delete_from(&tree, &[gone], true, &DeleteProgress::default()).unwrap();
 
         assert!(report.deleted.is_empty());
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].id, gone);
+    }
+
+    #[test]
+    fn given_nested_folders_and_a_link_when_deleted_permanently_then_every_file_is_counted_and_the_link_is_not_followed()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("dir/a/b")).unwrap();
+        std::fs::create_dir(root.join("outside")).unwrap();
+        std::fs::write(root.join("outside/stay.bin"), b"x").unwrap();
+        for file in ["dir/1", "dir/a/2", "dir/a/b/3", "dir/a/b/4"] {
+            std::fs::write(root.join(file), b"x").unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("outside"), root.join("dir/link")).unwrap();
+        let removed = AtomicU64::new(0);
+
+        remove(&root.join("dir"), &|| {
+            removed.fetch_add(1, Ordering::Relaxed);
+        })
+        .unwrap();
+
+        assert_eq!(removed.into_inner(), 5);
+        assert!(!root.join("dir").exists());
+        assert!(root.join("outside/stay.bin").exists());
+    }
+
+    #[test]
+    fn given_files_added_since_the_scan_and_a_vanished_item_when_deleted_then_progress_ends_at_the_scanned_total()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("dir")).unwrap();
+        std::fs::write(root.join("dir/scanned"), b"x").unwrap();
+        std::fs::write(root.join("gone"), b"x").unwrap();
+        let tree = scanned(root);
+        let ids = [id_of(&tree, "dir"), id_of(&tree, "gone")];
+        std::fs::write(root.join("dir/new1"), b"x").unwrap();
+        std::fs::write(root.join("dir/new2"), b"x").unwrap();
+        std::fs::remove_file(root.join("gone")).unwrap();
+        let progress = DeleteProgress::default();
+
+        let report = delete_from(&tree, &ids, true, &progress).unwrap();
+
+        assert_eq!(report.deleted, vec![ids[0]]);
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(progress.read(), DeleteStep { files: 2, total: 2 });
     }
 }

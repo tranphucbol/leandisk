@@ -1,6 +1,6 @@
 # 006: Deletion goes through a basket to the Trash
 
-Status: Accepted
+Status: Accepted. Amended by 016
 
 ## Decision
 

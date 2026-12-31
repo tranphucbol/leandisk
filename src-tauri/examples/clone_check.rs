@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use leandisk_lib::apfs::volume_used;
-use leandisk_lib::commands::delete_from;
+use leandisk_lib::commands::{DeleteProgress, delete_from};
 use leandisk_lib::scan::{DATA_VOLUME, Progress, SHARED_NAME, scan};
 use leandisk_lib::tree::Tree;
 use parking_lot::RwLock;
@@ -63,14 +63,15 @@ fn main() {
     }
     let tree = Arc::new(RwLock::new(Some(tree)));
 
-    let refused = delete_from(&tree, &[shared], true).expect("delete the shared node");
+    let refused = delete_from(&tree, &[shared], true, &DeleteProgress::default())
+        .expect("delete the shared node");
     println!(
         "shared   deleted {:?}, refused: {}",
         refused.deleted, refused.failed[0].error
     );
     for (label, node) in [("clone1.bin", clone1), ("set", set_id)] {
         let before = used();
-        let report = delete_from(&tree, &[node], true).expect("delete");
+        let report = delete_from(&tree, &[node], true, &DeleteProgress::default()).expect("delete");
         assert!(report.failed.is_empty(), "{:?}", report.failed);
         let after = used();
         println!(
