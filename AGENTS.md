@@ -128,6 +128,8 @@ src-tauri/                      the Rust side (crate leandisk_lib)
   icons/menubar*.png            the menu bar template glyphs, drawn by design/tools/menubar.mjs
   tauri.conf.json               window, bundle targets, updater endpoint and public key
 docs/decisions/                 decision records, indexed in README.md
+docs/performance.md             the benchmark against other disk tools, and how to repeat it
+docs/media/                     the README's pictures, with made-up folders
 docs/plans/                     TEMPLATE.md only; plans stay local
 design/                         designer's mockups and theme tokens (design/themes/)
 scripts/check.sh                the Verify set, run by `bun run check`

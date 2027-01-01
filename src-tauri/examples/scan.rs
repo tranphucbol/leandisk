@@ -24,11 +24,9 @@ fn main() {
     let started = Instant::now();
     let scanned = std::thread::scope(|s| {
         let walk = s.spawn(|| scan(path.as_ref(), &progress));
-        while !walk.is_finished() {
+        while show_progress && !walk.is_finished() {
             std::thread::sleep(TICK);
-            if show_progress {
-                print_top_level(&progress, started);
-            }
+            print_top_level(&progress, started);
         }
         walk.join().expect("scan thread")
     })

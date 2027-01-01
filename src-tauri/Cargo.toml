@@ -3,6 +3,7 @@ name = "leandisk"
 version = "0.1.0"
 description = "See what fills your disk and clear it"
 authors = ["leandisk"]
+license = "GPL-3.0-or-later"
 edition = "2024"
 rust-version = "1.85"
 
