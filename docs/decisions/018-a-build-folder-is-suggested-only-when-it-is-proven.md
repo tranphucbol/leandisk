@@ -1,6 +1,6 @@
 # 018: A build folder is suggested only when git and its project prove a tool can make it again
 
-Status: Accepted
+Status: Accepted. Amended by 026 (unused worktrees are listed too).
 
 ## Decision
 

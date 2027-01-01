@@ -88,7 +88,7 @@ src/                            the window (React 19, TypeScript, Vite)
   screens.tsx                   Start (volumes, places), Ready and Scanning screens, the scan ribbon
   chrome.tsx                    title bar, source menu, crumbs, head with the view switch, footer
   views.tsx                     ribbon, list, treemap, sunburst, and the file table for largest files and search
-  builds.tsx                    Build files: idle projects, caches and Docker in groups that fold
+  builds.tsx                    Build files: idle projects, unused worktrees, caches and Docker in groups that fold
   rebuild.ts                    what Build files reads and adds up, and how its items are named
   floating.tsx                  tooltip, context menu, basket review, confirm, done, Full Disk Access
   palette.tsx                   the ⌘K command palette
@@ -110,6 +110,7 @@ src-tauri/                      the Rust side (crate leandisk_lib)
   src/trees.rs                  the scan shown and the earlier ones kept to go back to
   src/builds.rs                 folders a tool can make again: names and markers, caches, the proofs
   src/builds/git.rs             asks git what is ignored and tracked, and when a project was last used
+  src/builds/worktrees.rs       unused git worktrees: what git lacks, freeing the branch, dropping the entry
   src/builds/in_use.rs          which running program uses a folder
   src/docker.rs                 Docker's unused items over its socket: list and remove
   src/volumes.rs                mounted volumes (sysinfo) and quick places
@@ -150,7 +151,7 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
   first view (017), what counts as a build file (018), removing Docker data (019), asking before a
   scan (020), reading a folder in one call (021), keeping the scan in a mapped file (022), writing
   it during the walk (023), keeping earlier scans (024), warning before a scan
-  without Full Disk Access (025). A new durable choice gets the next-numbered record from
+  without Full Disk Access (025), unused worktrees (026). A new durable choice gets the next-numbered record from
   `docs/decisions/TEMPLATE.md`, listed in the index, stating what it costs.
 - `docs/design-system.md` says which token to reach for. Read it before adding a control, a toolbar
   or a list row to the window; a colour is a token from `design/themes/` and never a hex.
@@ -171,6 +172,8 @@ scripts/latest-json.sh          the update manifest for a release, from its sign
   from a scan that is not the one shown (decision 024), an unknown id or the root path deletes nothing. Tests delete only inside temp dirs.
 - Build files suggests only what passes every check in decision 018; a new folder name or cache needs
   the same proof, and anything unproven is left out, not listed with a warning.
+- A worktree is listed with everything git does not have in it, and `delete_from` checks it again just
+  before it goes; `git worktree prune` and `--force` are never run (decision 026).
 - Docker data goes only through `docker_remove`, never by force and never through files under
   `~/OrbStack` (decision 019).
 - No magic literals: intervals, caps and paths are named constants at module scope (`PROGRESS_EVERY`

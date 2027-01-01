@@ -39,3 +39,4 @@ Code, plans and other docs cite a record as `(decision NNN)` next to the rule it
 | 023 | [A scan writes its result while it walks](023-a-scan-writes-its-result-while-it-walks.md)                                                             |
 | 024 | [Earlier scans stay at hand until the app quits](024-earlier-scans-stay-at-hand-until-quit.md)                                                        |
 | 025 | [A scan without Full Disk Access warns first](025-a-scan-without-full-disk-access-warns-first.md)                                                     |
+| 026 | [An unused worktree is listed with what git does not have](026-an-unused-worktree-is-listed-with-what-git-does-not-have.md)                           |

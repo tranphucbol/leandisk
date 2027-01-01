@@ -1,6 +1,7 @@
 # Build files check
 
-Build files says "a tool can make this again" (decision 018) and removes Docker data (decision 019).
+Build files says "a tool can make this again" (decision 018), lists unused
+worktrees (decision 026) and removes Docker data (decision 019).
 A wrong suggestion costs the user work, so check both what is listed and what is not.
 
 ## What it suggests, read-only
@@ -28,6 +29,17 @@ every date back (`find <folder> -exec touch -h -t <date> {} +`) or they count as
 | `target` ignored, `sleep` started in it | listed; refused at delete, naming `sleep`; still there  |
 | `target` committed                      | not listed                                              |
 | `node_modules` outside a repository     | not listed                                              |
+
+For worktrees, make a repository in that folder and add one with `git worktree add` for each row, then
+set the dates back in the worktrees and in the repository's `.git/worktrees`.
+
+| Worktree                          | Expect                                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| clean                             | fully in git; to the Trash, its branch can be switched to, and put back it works    |
+| with an ignored `.env`            | names `.env` in the row, the basket and the dialog; not taken by the group's button |
+| a tracked file edited once listed | refused at delete; still there                                                      |
+| deleted permanently               | gone from `git worktree list`; its branch stays                                     |
+| an untracked file                 | not listed                                                                          |
 
 For Docker, save `docker volume ls -q`, `docker images -a` and `docker ps -a` first and compare them at
 the end. Create a volume, an image (`docker import`, which adds nothing to the build cache) and a

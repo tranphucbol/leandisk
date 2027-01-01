@@ -15,6 +15,8 @@ export interface Item {
   size: number;
   files: number;
   kind: Kind;
+  /** Set on a listed worktree only: what is lost with it because git does not have it. */
+  notInGit?: string[];
 }
 
 export function link(view: NodeView, path: string, parent: VNode | null = null): VNode {

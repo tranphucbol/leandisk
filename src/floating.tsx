@@ -232,6 +232,7 @@ export function Review(props: {
                   <Icon name="x" />
                 </button>
                 <TailPath className="p" path={whereabouts(b, props.home)} />
+                {b.notInGit?.length ? <span className="p held">Not in git: {b.notInGit.join(", ")}</span> : null}
               </div>
             ))}
           </div>
@@ -326,6 +327,9 @@ export function Done(props: {
           {trash ? <Capacity volume={v} basket={run.freed} /> : <Capacity volume={v} />}
           {trash ? <p>{sizeText(v.available + run.freed)} free after you empty the Trash.</p> : null}
         </div>
+      ) : null}
+      {trash && run.done.some((i) => i.notInGit) ? (
+        <p className="quiet">If you put a worktree back, switch to its branch again.</p>
       ) : null}
       <div className="blist">
         {run.failed.length > 0 ? (
@@ -471,6 +475,11 @@ function trapFocus(e: KeyboardEvent<HTMLElement>) {
   }
 }
 
+function holds(holding: number, of: number): string {
+  if (of === 1) return "It holds";
+  return holding === 1 ? "One holds" : `${formatCount(holding)} hold`;
+}
+
 export function ConfirmDelete(props: {
   items: Item[];
   total: number;
@@ -483,6 +492,9 @@ export function ConfirmDelete(props: {
   useLayoutEffect(() => cancel.current?.focus(), []);
   const n = props.items.length;
   const what = n === 1 ? props.items[0].name : `${formatCount(n)} items`;
+  // These are named in full, since nothing can bring their files back.
+  const holding = props.items.filter((b) => b.notInGit?.length);
+  const others = props.items.filter((b) => !b.notInGit?.length);
   return (
     <div className="scrim" onClick={props.onCancel}>
       <div
@@ -500,18 +512,26 @@ export function ConfirmDelete(props: {
           <p>
             {sizeText(props.total)} will be erased now. {n === 1 ? "It won’t" : "These items won’t"} go to the Trash,
             and you can’t undo this.
+            {holding.length > 0 ? ` ${holds(holding.length, n)} files git doesn’t have.` : null}
           </p>
         )}
-        <ul>
-          {props.items.slice(0, 3).map((b) => (
+        <ul className={holding.length > 0 ? "all" : undefined}>
+          {holding.map((b) => (
+            <li key={b.id} className="holds">
+              <span>{b.name}</span>
+              <span className="num u">{sizeText(b.size)}</span>
+              <div>{b.notInGit?.join(", ")}</div>
+            </li>
+          ))}
+          {others.slice(0, 3).map((b) => (
             <li key={b.id}>
               <span>{b.name}</span>
               <span className="num u">{sizeText(b.size)}</span>
             </li>
           ))}
-          {n > 3 ? (
+          {others.length > 3 ? (
             <li>
-              <span className="u">and {formatCount(n - 3)} more</span>
+              <span className="u">and {formatCount(others.length - 3)} more</span>
               <span />
             </li>
           ) : null}

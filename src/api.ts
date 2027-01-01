@@ -194,9 +194,22 @@ export interface BuildFile {
   localOnly: number | null;
 }
 
+/** Mirrors `Worktree` in src-tauri/src/builds/worktrees.rs: a git worktree nobody used for a week. */
+export interface Worktree {
+  row: FileRow;
+  /** The folder's name, after its repository's unless it already starts with that. */
+  title: string;
+  /** Milliseconds since 1970 of its last activity. */
+  activeAt: number;
+  usedBy: string | null;
+  /** What is lost with it, ready to show; empty when git has everything but build folders. */
+  notInGit: string[];
+}
+
 export interface BuildFiles {
   projects: BuildFile[];
   caches: BuildFile[];
+  worktrees: Worktree[];
   /** False when macOS has no git, without which no project folder can be confirmed. */
   git: boolean;
 }

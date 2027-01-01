@@ -101,7 +101,7 @@ fn ignored(repo: &Path, folders: &[&Path]) -> Option<HashSet<PathBuf>> {
 }
 
 /// The newest of the index and the HEAD log, so a commit or a checkout counts as activity.
-fn git_activity(repo: &Path) -> Vec<SystemTime> {
+pub(super) fn git_activity(repo: &Path) -> Vec<SystemTime> {
     let dot_git = repo.join(".git");
     let dir = if dot_git.is_dir() {
         dot_git
@@ -131,11 +131,11 @@ fn built_at(folder: &Path) -> Option<SystemTime> {
         .max()
 }
 
-fn modified(path: &Path) -> Option<SystemTime> {
+pub(super) fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::symlink_metadata(path).ok()?.modified().ok()
 }
 
-fn paths(output: &[u8]) -> impl Iterator<Item = &Path> {
+pub(super) fn paths(output: &[u8]) -> impl Iterator<Item = &Path> {
     output
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())
@@ -144,12 +144,14 @@ fn paths(output: &[u8]) -> impl Iterator<Item = &Path> {
 
 /// A repository's own config can name a program for git to run as its file system monitor, and
 /// these repositories are whatever the scan came across.
-fn git(repo: &Path) -> Command {
+pub(super) fn git(repo: &Path) -> Command {
     let mut git = Command::new("/usr/bin/git");
     git.arg("-C")
         .arg(repo)
         .args(["-c", "core.fsmonitor=false"])
-        .env("GIT_OPTIONAL_LOCKS", "0");
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // A partial clone would otherwise download what it lacks (decision 010).
+        .env("GIT_NO_LAZY_FETCH", "1");
     for inherited in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         git.env_remove(inherited);
     }
@@ -159,7 +161,7 @@ fn git(repo: &Path) -> Command {
 /// `check-ignore` answers "none of them" with exit code 1.
 const NOTHING_MATCHED: i32 = 1;
 
-fn run(command: &mut Command, input: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn run(command: &mut Command, input: &[u8]) -> Option<Vec<u8>> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

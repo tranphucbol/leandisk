@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::arena::{Arena, Record};
+use crate::builds::worktrees::Listed;
 use crate::error::{Error, Result};
 
 pub const NONE: u32 = u32::MAX;
@@ -102,6 +103,8 @@ pub struct Tree {
     shared: HashMap<u32, u32>,
     /// What `build_files` listed: these are deleted only while no program uses them.
     pub suggested: HashSet<u32>,
+    /// The worktrees among them, each with what it held that git does not have.
+    pub worktrees: HashMap<u32, Listed>,
 }
 
 impl Tree {
@@ -129,6 +132,7 @@ impl Tree {
             arena,
             shared,
             suggested: HashSet::new(),
+            worktrees: HashMap::new(),
         }
     }
 
@@ -332,7 +336,7 @@ impl Tree {
     }
 
     /// Calls `visit` for every live node under `under`, the node itself excluded.
-    fn walk(&self, under: u32, mut visit: impl FnMut(u32, &Record)) {
+    pub(crate) fn walk(&self, under: u32, mut visit: impl FnMut(u32, &Record)) {
         let mut stack: Vec<u32> = self.live_children(under).collect();
         while let Some(id) = stack.pop() {
             let e = self.at(id);

@@ -1,9 +1,10 @@
 //! Build folders and tool caches in a finished scan: what a tool made and can make again. A name
 //! is never proof on its own, so a project folder is listed only once git confirms it holds
-//! nothing of the user's (decision 018).
+//! nothing of the user's (decision 018). Unused worktrees are found beside them (decision 026).
 
 pub mod git;
 pub mod in_use;
+pub mod worktrees;
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,6 +15,7 @@ use serde::Serialize;
 
 use crate::error::Result;
 use crate::tree::{FileRow, Kind, ROOT, Tree};
+use worktrees::Worktree;
 
 /// A project untouched for this long is idle; anything newer is likely to be built again soon.
 const IDLE_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -129,6 +131,7 @@ pub struct BuildFile {
 pub struct BuildFiles {
     pub projects: Vec<BuildFile>,
     pub caches: Vec<BuildFile>,
+    pub worktrees: Vec<Worktree>,
     /// False when macOS has no git, without which no project folder can be confirmed.
     pub git: bool,
 }
@@ -270,13 +273,32 @@ impl Checking {
     }
 }
 
+/// What the scan suggests before git and the disk are asked.
+pub struct Suggestions {
+    pub folders: Vec<Candidate>,
+    pub worktrees: Vec<worktrees::Found>,
+}
+
+impl Suggestions {
+    pub fn read(tree: &Tree, home: &Path) -> Suggestions {
+        Suggestions {
+            folders: candidates(tree, home),
+            worktrees: worktrees::find(tree, home),
+        }
+    }
+}
+
 /// Keeps what git confirms and says what is in use. Reads the disk and runs git, so the tree's
 /// lock must not be held.
-pub fn verify(candidates: Vec<Candidate>, progress: &Checking) -> Result<BuildFiles> {
-    progress.total.store(candidates.len(), Ordering::Relaxed);
+pub fn verify(found: Suggestions, progress: &Checking) -> Result<BuildFiles> {
+    progress.total.store(
+        found.folders.len() + found.worktrees.len(),
+        Ordering::Relaxed,
+    );
     let running = in_use::Running::now()?;
     let git = git::available();
-    let (projects, caches): (Vec<_>, Vec<_>) = candidates
+    let (projects, caches): (Vec<_>, Vec<_>) = found
+        .folders
         .into_iter()
         .partition(|c| c.source == Source::Project);
 
@@ -289,8 +311,25 @@ pub fn verify(candidates: Vec<Candidate>, progress: &Checking) -> Result<BuildFi
         Default::default()
     };
     let now = SystemTime::now();
+    let mut worktrees: Vec<Worktree> = found
+        .worktrees
+        .into_par_iter()
+        .filter_map(|w| {
+            let used_by = running.using(&w.path);
+            let listed = git.then(|| worktrees::list(w, used_by, now)).flatten();
+            progress.checked(1);
+            listed
+        })
+        .collect();
+    // These go with their worktree, and would be counted twice.
+    let inside_one = |path: &Path| {
+        worktrees
+            .iter()
+            .any(|w| w.not_in_git.is_empty() && path.starts_with(&w.row.path))
+    };
     let mut projects: Vec<BuildFile> = projects
         .into_iter()
+        .filter(|c| !inside_one(&c.path))
         .filter_map(|c| {
             let active = *confirmed.get(&c.path)?;
             if c.path.ends_with(NODE_MODULES) && !has_lockfile(&c.path) {
@@ -333,9 +372,11 @@ pub fn verify(candidates: Vec<Candidate>, progress: &Checking) -> Result<BuildFi
         .collect();
     projects.sort_by_key(|b| std::cmp::Reverse(b.row.size));
     caches.sort_by_key(|b| std::cmp::Reverse(b.row.size));
+    worktrees.sort_by_key(|w| std::cmp::Reverse(w.row.size));
     Ok(BuildFiles {
         projects,
         caches,
+        worktrees,
         git,
     })
 }
@@ -551,7 +592,24 @@ mod tests {
         let home = s.root.clone();
         let tree = Tree::new(1, s.root, s.arena);
         let progress = Checking::default();
-        verify(candidates(&tree, &home), &progress).unwrap();
+        verify(Suggestions::read(&tree, &home), &progress).unwrap();
         assert_eq!(progress.read(), CheckStep { done: 3, total: 3 });
+    }
+
+    #[test]
+    fn given_a_worktree_fully_in_git_when_listing_builds_then_its_build_folders_are_not_listed_twice()
+     {
+        let home = worktrees::fixture::Home::new();
+        home.put("target/debug/app", "x");
+        let listed = |home: &worktrees::fixture::Home| {
+            home.age(30);
+            let s = scan(&home.path, &Progress::default()).unwrap();
+            let tree = Tree::new(1, s.root, s.arena);
+            let files = verify(Suggestions::read(&tree, &home.path), &Checking::default()).unwrap();
+            (files.worktrees.len(), files.projects.len())
+        };
+        assert_eq!(listed(&home), (1, 0));
+        home.put(".env", "KEY=1");
+        assert_eq!(listed(&home), (1, 1));
     }
 }

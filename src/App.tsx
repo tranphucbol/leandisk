@@ -72,7 +72,7 @@ import {
 import { ago, formatCount, plural, sizeText } from "./format";
 import { markNav } from "./motion";
 import { Palette, type Action } from "./palette";
-import { dockerKey, holdsDocker, split, total, under, useBuildFiles } from "./rebuild";
+import { dockerKey, holdsDocker, partsTotal, split, total, under, useBuildFiles, worktreeItem } from "./rebuild";
 import { loadScans, remember } from "./recent";
 import { Ready, ScanBar, Scanning, Start } from "./screens";
 import type { Ctx, Lens, ViewName } from "./store";
@@ -237,6 +237,7 @@ export default function App() {
   const [view, setView] = useState<ViewName>("rings");
   const [lens, setLens] = useState<Lens | null>(null);
   const [openGroups, setOpenGroups] = useState(FIRST_OPEN);
+  const [seekWorktrees, setSeekWorktrees] = useState(false);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
   const [group, setGroup] = useState<Group>("all");
@@ -320,10 +321,16 @@ export default function App() {
   const inUse = useMemo(() => {
     if (lens !== "builds" || !builds.files.value) return NOT_IN_USE;
     const used = new Map<number, string>();
-    for (const b of [...builds.files.value.projects, ...builds.files.value.caches])
+    for (const b of [...builds.files.value.projects, ...builds.files.value.worktrees, ...builds.files.value.caches])
       if (b.usedBy !== null) used.set(b.row.id, b.usedBy);
     return used;
   }, [lens, builds.files.value]);
+
+  /** So that a worktree added from the list or the chart also says what is lost with it. */
+  const worktrees = useMemo(
+    () => new Map((builds.files.value?.worktrees ?? []).map((w) => [w.row.id, worktreeItem(w)])),
+    [builds.files.value],
+  );
 
   /* ---------- backend events and lists ---------- */
 
@@ -720,11 +727,11 @@ export default function App() {
         if (next.delete(item.id)) return next;
         if (inUse.has(item.id) || coveredBy(item.path, b.values())) return b;
         for (const [id, x] of b) if (x.path.startsWith(`${item.path}/`)) next.delete(id);
-        next.set(item.id, item);
+        next.set(item.id, worktrees.get(item.id) ?? item);
         return next;
       });
     },
-    [locked, inUse],
+    [locked, inUse, worktrees],
   );
 
   const toggleGroup = useCallback((items: Item[], add: boolean) => {
@@ -732,7 +739,10 @@ export default function App() {
       const next = new Map(b);
       for (const item of items) {
         if (!add) next.delete(item.id);
-        else if (!coveredBy(item.path, next.values())) next.set(item.id, item);
+        else if (!coveredBy(item.path, next.values())) {
+          for (const [id, x] of next) if (x.path.startsWith(`${item.path}/`)) next.delete(id);
+          next.set(item.id, item);
+        }
       }
       return next;
     });
@@ -803,7 +813,18 @@ export default function App() {
   }, []);
 
   const toggleLens = useCallback((l: Lens) => {
+    setSeekWorktrees(false);
     setLens((cur) => (cur === l ? null : l));
+    setQuery("");
+    setPanel(null);
+    setSel(null);
+  }, []);
+
+  const worktreesSought = useCallback(() => setSeekWorktrees(false), []);
+  const showWorktrees = useCallback(() => {
+    setSeekWorktrees(true);
+    setLens("builds");
+    setOpenGroups((o) => new Set(o).add("worktrees"));
     setQuery("");
     setPanel(null);
     setSel(null);
@@ -1063,6 +1084,7 @@ export default function App() {
       );
       out.push({ id: "files", group: "View", title: "Largest files", hint: "⌘4", run: () => toggleLens("files") });
       out.push({ id: "builds", group: "View", title: "Build files", hint: "⌘5", run: () => toggleLens("builds") });
+      out.push({ id: "worktrees", group: "View", title: "Unused worktrees", run: showWorktrees });
       out.push({ id: "find", group: "View", title: "Search", hint: "⌘F", run: focusSearch });
       if (basketCount > 0)
         out.push({ id: "review", group: "Basket", title: "Review", hint: "⇧⌘B", run: () => setPanel("review") });
@@ -1355,18 +1377,12 @@ export default function App() {
       const read = parts && (!docker || docker.usage !== null || docker.error !== null);
       if (builds.files.error) left = <Figure size="Build files" />;
       else if (!read) left = <Figure size={parts ? "Checking Docker…" : "Checking…"} />;
-      else
-        left = (
-          <Figure
-            size={sizeText(parts.projects + parts.caches + parts.docker)}
-            sub="can be rebuilt or downloaded again"
-          />
-        );
+      else left = <Figure size={sizeText(partsTotal(parts))} sub="can be brought back" />;
       ribbon =
         parts && !read ? (
           <ProgressBar share={null} label="Checking Docker" />
         ) : (
-          <BuildRibbon parts={read ? parts : { projects: 0, caches: 0, docker: 0 }} />
+          <BuildRibbon parts={read ? parts : { projects: 0, worktrees: 0, caches: 0, docker: 0 }} />
         );
       content = (
         <BuildFilesView
@@ -1382,6 +1398,8 @@ export default function App() {
           onGroup={toggleGroup}
           open={openGroups}
           onOpen={toggleOpenGroup}
+          seek={seekWorktrees}
+          onSought={worktreesSought}
         />
       );
     } else {

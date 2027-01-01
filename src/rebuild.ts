@@ -9,6 +9,8 @@ import {
   type DockerItem,
   type DockerKind,
   type DockerUsage,
+  type FileRow,
+  type Worktree,
 } from "./api";
 import { joinPath, toItem, type Item } from "./tree";
 
@@ -26,8 +28,13 @@ export const buildItem = (b: BuildFile): Item => ({
   name: b.activeAt === null ? b.title : joinPath(b.title, b.row.name),
 });
 
+export const worktreeItem = (w: Worktree): Item => ({ ...toItem(w.row), name: w.title, notInGit: w.notInGit });
+
+/** Whether the group's button takes it: nothing but build folders goes with it, and nothing uses it. */
+export const fullyInGit = (w: Worktree) => w.notInGit.length === 0;
+
 export const total = (items: { size: number }[]) => items.reduce((s, i) => s + i.size, 0);
-export const totalOf = (items: BuildFile[]) => total(items.map((b) => b.row));
+export const totalOf = (items: { row: FileRow }[]) => total(items.map((b) => b.row));
 
 const DAY_MS = 86_400_000;
 const DAYS_IN_MONTH = 30;
@@ -89,17 +96,21 @@ export function dockerDetail(i: DockerItem): string {
   return [DOCKER_KINDS[i.kind], holds].filter(Boolean).join(", ");
 }
 
-/** What the screen adds up: the three kinds that tools bring back, never Docker's images or data. */
+/** What the screen adds up: only what tools or git bring back, never Docker's images or data. */
 export interface Split {
   projects: number;
+  worktrees: number;
   caches: number;
   docker: number;
 }
+
+export const partsTotal = (s: Split) => s.projects + s.worktrees + s.caches + s.docker;
 
 export function split(files: BuildFiles, docker: DockerUsage | null): Split {
   const cache = docker?.state === "ready" ? docker.items.filter((i) => i.kind === "buildCache") : [];
   return {
     projects: totalOf(files.projects.filter((b) => b.idle && inGroup(b))),
+    worktrees: totalOf(files.worktrees.filter((w) => fullyInGit(w) && w.usedBy === null)),
     caches: totalOf(files.caches.filter(inGroup)),
     docker: total(cache),
   };
@@ -109,8 +120,13 @@ const inside = (path: string, dir: string) => path === dir || path.startsWith(di
 
 /** The part of the scan's build files under the folder in view. */
 export function under(files: BuildFiles, dir: string): BuildFiles {
-  const keep = (list: BuildFile[]) => list.filter((b) => inside(b.row.path, dir));
-  return { ...files, projects: keep(files.projects), caches: keep(files.caches) };
+  const keep = <T extends { row: FileRow }>(list: T[]) => list.filter((b) => inside(b.row.path, dir));
+  return {
+    ...files,
+    projects: keep(files.projects),
+    caches: keep(files.caches),
+    worktrees: keep(files.worktrees),
+  };
 }
 
 /** Docker belongs to the home folder, so a view of one project leaves it out. */
@@ -174,9 +190,19 @@ export function useBuildFiles(open: boolean, scan: number | null, version: numbe
 
   /** Drops what was deleted at once, before the next reading. */
   const forget = useCallback((ids: Set<number>) => {
-    const keep = (list: BuildFile[]) => list.filter((b) => !ids.has(b.row.id));
+    const keep = <T extends { row: FileRow }>(list: T[]) => list.filter((b) => !ids.has(b.row.id));
     setFiles((f) =>
-      f.value ? { ...f, value: { ...f.value, projects: keep(f.value.projects), caches: keep(f.value.caches) } } : f,
+      f.value
+        ? {
+            ...f,
+            value: {
+              ...f.value,
+              projects: keep(f.value.projects),
+              caches: keep(f.value.caches),
+              worktrees: keep(f.value.worktrees),
+            },
+          }
+        : f,
     );
   }, []);
 

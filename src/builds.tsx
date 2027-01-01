@@ -1,7 +1,20 @@
-import type { ReactNode } from "react";
-import type { BuildFile, BuildFiles, CheckStep, DockerItem, DockerUsage } from "./api";
+import { useEffect, type ReactNode } from "react";
+import type { BuildFile, BuildFiles, CheckStep, DockerItem, DockerUsage, Worktree } from "./api";
 import { formatCount, plural, sizeText } from "./format";
-import { buildItem, dockerGroups, dockerKey, dockerTitle, inGroup, since, total, totalOf, type Split } from "./rebuild";
+import {
+  buildItem,
+  dockerGroups,
+  dockerKey,
+  dockerTitle,
+  fullyInGit,
+  inGroup,
+  partsTotal,
+  since,
+  total,
+  totalOf,
+  worktreeItem,
+  type Split,
+} from "./rebuild";
 import type { Ctx } from "./store";
 import { parentPath, tilde, type Item } from "./tree";
 import { Icon, Size, TailPath, Working } from "./ui";
@@ -11,21 +24,29 @@ import { RowBasket } from "./views";
 const SHOWN = 6;
 const SECONDS = 1000;
 
-/** The head's ribbon for this screen: the parts of its figure, in the order of the groups below. */
+/** In the order of the groups below, each in its own hue of the theme. */
+const PARTS = [
+  ["projects", 1],
+  ["worktrees", 4],
+  ["caches", 2],
+  ["docker", 3],
+] as const;
+
+/** The head's ribbon for this screen: the parts of its figure. */
 export function BuildRibbon({ parts }: { parts: Split }) {
-  const sum = parts.projects + parts.caches + parts.docker;
+  const sum = partsTotal(parts);
   return (
     <div
       className="ribbon builds"
       role="img"
-      aria-label={`Idle build folders ${sizeText(parts.projects)}, caches ${sizeText(parts.caches)}, Docker build cache ${sizeText(parts.docker)}`}
+      aria-label={`Idle build folders ${sizeText(parts.projects)}, unused worktrees ${sizeText(parts.worktrees)}, caches ${sizeText(parts.caches)}, Docker build cache ${sizeText(parts.docker)}`}
     >
       {sum > 0
-        ? (["projects", "caches", "docker"] as const).map((part, i) => (
+        ? PARTS.map(([part, hue]) => (
             <i
               key={part}
               data-part={part}
-              style={{ width: `${(parts[part] / sum) * 100}%`, background: `var(--branch-${i + 1})` }}
+              style={{ width: `${(parts[part] / sum) * 100}%`, background: `var(--branch-${hue})` }}
             />
           ))
         : null}
@@ -90,13 +111,54 @@ function note(b: BuildFile): string | null {
 }
 
 function BuildRow({ ctx, build: b }: { ctx: Ctx; build: BuildFile }) {
-  const item = buildItem(b);
-  const said = note(b);
   const project = b.activeAt !== null;
+  return (
+    <FolderRow
+      ctx={ctx}
+      item={buildItem(b)}
+      title={b.title}
+      leaf={project ? b.row.name : undefined}
+      said={note(b)}
+      path={project ? parentPath(b.row.path) : b.row.path}
+      activeAt={b.activeAt}
+      usedBy={b.usedBy}
+    />
+  );
+}
+
+function WorktreeRow({ ctx, worktree: w, deep }: { ctx: Ctx; worktree: Worktree; deep: boolean }) {
+  return (
+    <FolderRow
+      ctx={ctx}
+      item={worktreeItem(w)}
+      title={w.title}
+      said={w.usedBy !== null ? `In use by ${w.usedBy}` : w.notInGit.join(", ") || null}
+      path={parentPath(w.row.path)}
+      activeAt={w.activeAt}
+      usedBy={w.usedBy}
+      deep={deep}
+    />
+  );
+}
+
+function FolderRow(props: {
+  ctx: Ctx;
+  item: Item;
+  title: string;
+  /** The folder that goes, when the title is its project's. */
+  leaf?: string;
+  /** Said in place of the path. */
+  said: string | null;
+  path: string;
+  activeAt: number | null;
+  usedBy: string | null;
+  deep?: boolean;
+}) {
+  const { ctx, item, said, usedBy } = props;
   return (
     <div
       role="row"
-      className={`tr build${ctx.sel?.id === item.id ? " sel" : ""}`}
+      className={`tr build${props.deep ? " deep" : ""}${ctx.sel?.id === item.id ? " sel" : ""}`}
       tabIndex={-1}
       onFocus={() => ctx.select(item)}
       onClick={() => ctx.select(item)}
@@ -108,26 +170,26 @@ function BuildRow({ ctx, build: b }: { ctx: Ctx; build: BuildFile }) {
       <span role="gridcell" className="nmc">
         <span className="chev" />
         <span className="t" title={item.name}>
-          {b.title}
+          {props.title}
         </span>
-        {project ? <span className="leaf">/{b.row.name}</span> : null}
+        {props.leaf !== undefined ? <span className="leaf">/{props.leaf}</span> : null}
       </span>
       {said ? (
         <span role="gridcell" className="path said" title={said}>
           {said}
         </span>
       ) : (
-        <TailPath className="path" path={tilde(project ? parentPath(b.row.path) : b.row.path, ctx.home)} />
+        <TailPath className="path" path={tilde(props.path, ctx.home)} />
       )}
       <span role="gridcell" className="when">
-        {b.activeAt !== null ? since(b.activeAt) : ""}
+        {props.activeAt !== null ? since(props.activeAt) : ""}
       </span>
       <span role="gridcell" className="r">
-        <Size bytes={b.row.size} />
+        <Size bytes={item.size} />
       </span>
       <span role="gridcell" className="end">
-        {b.usedBy !== null ? (
-          <span className="rb lock" title={`Quit ${b.usedBy} first`} role="img" aria-label={`In use by ${b.usedBy}`}>
+        {usedBy !== null ? (
+          <span className="rb lock" title={`Quit ${usedBy} first`} role="img" aria-label={`In use by ${usedBy}`}>
             <Icon name="lock" size={14} />
           </span>
         ) : (
@@ -291,8 +353,18 @@ export function BuildFilesView(props: {
   onGroup: (items: Item[], add: boolean) => void;
   open: ReadonlySet<string>;
   onOpen: (id: string) => void;
+  /** Go to the worktrees once they are listed, then call `onSought`. */
+  seek: boolean;
+  onSought: () => void;
 }) {
-  const { ctx, files, step, docker, open, onOpen } = props;
+  const { ctx, files, step, docker, open, onOpen, seek, onSought } = props;
+  useEffect(() => {
+    if (!seek || !files) return;
+    const group = document.querySelector<HTMLElement>('.grp[data-part="worktrees"]');
+    group?.focus({ preventScroll: true });
+    group?.scrollIntoView({ block: "start" });
+    onSought();
+  }, [seek, files, onSought]);
   if (props.error)
     return (
       <div className="centre">
@@ -307,7 +379,7 @@ export function BuildFilesView(props: {
   if (!files)
     return (
       <Working
-        label="Checking build folders and caches"
+        label="Checking build folders, worktrees and caches"
         share={step ? step.done / Math.max(step.total, 1) : null}
         note={step ? `${formatCount(step.done)} of ${plural(step.total, "folder")}` : "Reading the scan"}
       />
@@ -317,30 +389,33 @@ export function BuildFilesView(props: {
   const deselect = () => ctx.select(null);
   const idle = files.projects.filter((b) => b.idle);
   const recent = files.projects.filter((b) => !b.idle);
+  const inGit = files.worktrees.filter(fullyInGit);
+  const notInGit = files.worktrees.filter((w) => !fullyInGit(w));
   const showDocker = docker !== null && usage?.state !== "absent";
-  if (files.git && !files.projects.length && !files.caches.length && !showDocker)
+  if (files.git && !files.projects.length && !files.caches.length && !files.worktrees.length && !showDocker)
     return (
       <div className="centre">
-        <p className="u">{props.name} has no build folders or caches that a tool can make again.</p>
+        <p className="u">{props.name} has no build folders, unused worktrees or caches to clear.</p>
       </div>
     );
 
-  const add = (title: string, items: BuildFile[]) => {
-    const able = items.filter((b) => inGroup(b) && !ctx.locked(b.row.path));
+  /** `of` is how many the group lists; fewer in `items` and the button says how much it adds. */
+  const add = (title: string, items: Item[], of: number) => {
+    const able = items.filter((i) => !ctx.locked(i.path));
     if (!able.length) return null;
-    const all = able.every((b) => ctx.covered(b.row.path));
+    const all = able.every((i) => ctx.covered(i.path));
     return (
       <button
         className={all ? "btn sm added" : "btn sm"}
-        disabled={all && !able.some((b) => ctx.basket.has(b.row.id))}
+        disabled={all && !able.some((i) => ctx.basket.has(i.id))}
         aria-label={all ? `Remove ${title} from basket` : `Add ${title} to basket`}
         title={all ? "Remove from basket" : undefined}
         onClick={(e) => {
           e.stopPropagation();
-          props.onGroup(able.map(buildItem), !all);
+          props.onGroup(able, !all);
         }}
       >
-        {all ? "Added" : able.length === items.length ? "Add all" : `Add ${sizeText(totalOf(able))}`}
+        {all ? "Added" : able.length === of ? "Add all" : `Add ${sizeText(total(able))}`}
       </button>
     );
   };
@@ -374,6 +449,26 @@ export function BuildFilesView(props: {
     );
   };
 
+  const worktreePart = (id: string, items: Worktree[], title: string, note: string, alone: boolean) => {
+    if (!items.length) return null;
+    const rows = (deep: boolean) =>
+      folded(id, items, totalOf, (w) => <WorktreeRow key={w.row.id} ctx={ctx} worktree={w} deep={deep} />, deep);
+    if (alone) return rows(false);
+    return (
+      <div role="rowgroup">
+        <Fold
+          title={`${formatCount(items.length)} ${title}`}
+          note={note}
+          size={totalOf(items)}
+          open={open.has(id)}
+          onToggle={() => onOpen(id)}
+          onFocus={deselect}
+        />
+        {open.has(id) ? rows(true) : null}
+      </div>
+    );
+  };
+
   const dockerRow = (i: DockerItem, deep: boolean) => (
     <DockerRow
       key={dockerKey(i)}
@@ -400,7 +495,7 @@ export function BuildFilesView(props: {
           open={open.has("projects")}
           onToggle={() => onOpen("projects")}
           onFocus={deselect}
-          action={add("idle build folders", idle)}
+          action={add("idle build folders", idle.filter(inGroup).map(buildItem), idle.length)}
         >
           {folded("projects", idle, totalOf, (b) => (
             <BuildRow key={b.row.id} ctx={ctx} build={b} />
@@ -422,6 +517,25 @@ export function BuildFilesView(props: {
           ))}
         </Group>
       ) : null}
+      {files.worktrees.length > 0 ? (
+        <Group
+          part="worktrees"
+          title="Unused worktrees"
+          note="Branches and commits stay in the repository"
+          size={totalOf(files.worktrees)}
+          open={open.has("worktrees")}
+          onToggle={() => onOpen("worktrees")}
+          onFocus={deselect}
+          action={add(
+            "the worktrees fully in git",
+            inGit.filter((w) => w.usedBy === null).map(worktreeItem),
+            files.worktrees.length,
+          )}
+        >
+          {worktreePart("inGit", inGit, "fully in git", "Apart from build folders", !notInGit.length)}
+          {worktreePart("notInGit", notInGit, "with files git doesn’t have", "Added one at a time", !inGit.length)}
+        </Group>
+      ) : null}
       {files.caches.length > 0 ? (
         <Group
           part="caches"
@@ -431,7 +545,7 @@ export function BuildFilesView(props: {
           open={open.has("caches")}
           onToggle={() => onOpen("caches")}
           onFocus={deselect}
-          action={add("caches", files.caches)}
+          action={add("caches", files.caches.filter(inGroup).map(buildItem), files.caches.length)}
         >
           {files.caches.map((b) => (
             <BuildRow key={b.row.id} ctx={ctx} build={b} />

@@ -1,12 +1,12 @@
 //! Lists what the Build files screen would for a folder, without the window. Reads only: nothing
-//! is deleted, in the folder or in Docker (decisions 018, 019).
+//! is deleted, in the folder or in Docker (decisions 018, 019, 026).
 //!
 //! cargo run --release --example build_files -- <folder> [--all | --json]
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use leandisk_lib::builds::{self, BuildFile};
+use leandisk_lib::builds::{self, BuildFile, Suggestions};
 use leandisk_lib::docker::{self, DockerUsage};
 use leandisk_lib::scan::{Progress, scan};
 use leandisk_lib::tree::Tree;
@@ -48,8 +48,13 @@ fn main() {
     let tree = Tree::new(1, s.root, s.arena);
 
     let started = Instant::now();
-    let found = builds::candidates(&tree, &home);
-    eprintln!("{} candidates in {:?}", found.len(), started.elapsed());
+    let found = Suggestions::read(&tree, &home);
+    eprintln!(
+        "{} folders and {} worktrees in {:?}",
+        found.folders.len(),
+        found.worktrees.len(),
+        started.elapsed()
+    );
     let started = Instant::now();
     let files = builds::verify(found, &builds::Checking::default()).expect("verify");
     eprintln!("verified in {:?}", started.elapsed());
@@ -69,6 +74,29 @@ fn main() {
         &files.caches.iter().collect::<Vec<_>>(),
         usize::MAX,
     );
+
+    let total = files.worktrees.iter().map(|w| w.row.size).sum();
+    println!(
+        "\nUnused worktrees: {} folders, {:.2} GB",
+        files.worktrees.len(),
+        gb(total)
+    );
+    for w in files.worktrees.iter().take(shown) {
+        println!(
+            "  {:7.3} GB  {:<28} {}{}  {}",
+            gb(w.row.size),
+            w.title,
+            w.row.path,
+            w.used_by
+                .as_ref()
+                .map_or(String::new(), |p| format!("  [in use by {p}]")),
+            if w.not_in_git.is_empty() {
+                "[fully in git]".to_owned()
+            } else {
+                format!("[not in git: {}]", w.not_in_git.join(", "))
+            },
+        );
+    }
 
     let started = Instant::now();
     match docker::usage(&home) {

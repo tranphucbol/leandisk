@@ -495,6 +495,7 @@ kbd {
   transition: opacity var(--dur-fast) var(--ease-smooth);
 }
 .win:has(.grp[data-part="projects"]:is(:hover, :focus-visible)) .builds i:not([data-part="projects"]),
+.win:has(.grp[data-part="worktrees"]:is(:hover, :focus-visible)) .builds i:not([data-part="worktrees"]),
 .win:has(.grp[data-part="caches"]:is(:hover, :focus-visible)) .builds i:not([data-part="caches"]),
 .win:has(.grp[data-part="docker"]:is(:hover, :focus-visible)) .builds i:not([data-part="docker"]) {
   opacity: 0.35;
@@ -1261,6 +1262,11 @@ button.rb:hover:not([disabled]) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.bi .p.held {
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .bi .r {
   text-align: right;
 }
@@ -1614,7 +1620,8 @@ button.rowbtn:hover:not([disabled]) {
   padding: 6px var(--s3);
 }
 .dialog ul.all {
-  max-height: 160px;
+  /* The buttons stay in view at the window's least height. */
+  max-height: min(160px, 24vh);
   overflow-y: auto;
 }
 .dialog li {
@@ -1632,6 +1639,19 @@ button.rowbtn:hover:not([disabled]) {
 .dialog li > span:last-child {
   flex: none;
   white-space: nowrap;
+}
+.dialog li.holds {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.dialog li.holds > span:first-child {
+  flex: 1 1 0;
+}
+.dialog li.holds > div {
+  flex: 0 0 100%;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
 }
 .dialog .bt {
   display: flex;
@@ -1744,7 +1764,7 @@ button.rowbtn:hover:not([disabled]) {
   }
   /* A warning stays at any width; the path and the date give way. */
   .tr.build {
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto) 72px 24px;
+    grid-template-columns: minmax(0, 1fr) fit-content(45%) 72px 24px;
   }
   .tr.build :is(.path:not(.said), .when) {
     display: none;

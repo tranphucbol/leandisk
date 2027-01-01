@@ -1,6 +1,6 @@
 //! What the window can call. Arguments and results cross the bridge as camelCase JSON.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -18,7 +18,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::access::{self, FullDiskAccess};
-use crate::builds::{self, BuildFiles, Checking, in_use::Running};
+use crate::builds::worktrees::{Listed, Registration};
+use crate::builds::{self, BuildFiles, Checking, Suggestions, in_use::Running, worktrees};
 use crate::docker::{self, DockerItem, DockerReport, DockerUsage};
 use crate::error::{Error, Result};
 use crate::menubar::{self, Display};
@@ -397,7 +398,7 @@ pub async fn full_disk_access() -> Result<FullDiskAccess> {
     off_main(|| Ok(access::full_disk_access())).await
 }
 
-/// The build folders and caches of the whole scan. Names are read under the tree's lock; git and
+/// The build folders, caches and unused worktrees of the whole scan. Names are read under the tree's lock; git and
 /// the disk are asked after it is released. Sends `build-files-progress` while it runs.
 #[tauri::command]
 pub async fn build_files(app: AppHandle, state: State<'_, AppState>) -> Result<BuildFiles> {
@@ -408,7 +409,7 @@ pub async fn build_files(app: AppHandle, state: State<'_, AppState>) -> Result<B
         let (generation, found) = {
             let guard = trees.read();
             let tree = guard.shown()?;
-            (tree.generation, builds::candidates(tree, &home))
+            (tree.generation, Suggestions::read(tree, &home))
         };
         let progress = Checking::default();
         let files = while_telling(
@@ -421,6 +422,11 @@ pub async fn build_files(app: AppHandle, state: State<'_, AppState>) -> Result<B
             // A list is read again after a delete, so ids join what this scan already suggested.
             let listed = files.projects.iter().chain(&files.caches);
             tree.suggested.extend(listed.map(|b| b.row.id));
+            // One that changed keeps its entry: it may be in the basket, and is refused from there.
+            for w in &files.worktrees {
+                tree.suggested.insert(w.row.id);
+                tree.worktrees.insert(w.row.id, w.listed.clone());
+            }
         }
         Ok(files)
     })
@@ -487,7 +493,7 @@ pub async fn set_menubar_preference(app: AppHandle, display: Display) -> Result<
 
 /// Deletes the basket and drops what went from every scan that holds it. Ids mean something only in
 /// the scan of `generation`, so with another one shown nothing is deleted. What `build_files` listed
-/// stays when a program started using it since.
+/// stays when a program started using it since, and a worktree also when it changed (decision 026).
 pub fn delete_from(
     trees: &SharedTrees,
     generation: u64,
@@ -495,7 +501,7 @@ pub fn delete_from(
     permanent: bool,
     progress: &DeleteProgress,
 ) -> Result<DeleteReport> {
-    let (suggested, root, items) = {
+    let (suggested, listed, root, items) = {
         let guard = trees.read();
         let tree = guard.shown()?;
         if tree.generation != generation {
@@ -519,7 +525,11 @@ pub fn delete_from(
             .map(|&(id, ..)| id)
             .filter(|id| tree.suggested.contains(id))
             .collect();
-        (suggested, tree.root_path().to_path_buf(), items)
+        let listed: HashMap<u32, Listed> = items
+            .iter()
+            .filter_map(|(id, ..)| Some((*id, tree.worktrees.get(id)?.clone())))
+            .collect();
+        (suggested, listed, tree.root_path().to_path_buf(), items)
     };
 
     let total = items.iter().map(|(_, _, _, files, _)| files).sum();
@@ -566,8 +576,20 @@ pub fn delete_from(
             Err(DOCKER_REFUSED.to_owned())
         } else if let Some(refusal) = in_use {
             Err(refusal)
+        } else if let Some(refusal) = listed
+            .get(&id)
+            .and_then(|listed| worktrees::refusal(&path, listed))
+        {
+            Err(refusal)
         } else if permanent {
-            remove(&path, &|| progress.removed_one(ceiling))
+            let entry = listed.get(&id).and_then(|_| Registration::of(&path));
+            remove(&path, &|| progress.removed_one(ceiling)).inspect(|()| {
+                if let Some(entry) = entry {
+                    entry.drop_entry();
+                }
+            })
+        } else if listed.contains_key(&id) {
+            trash_worktree(&path, |path| trash.delete(path).map_err(|e| e.to_string()))
         } else {
             trash.delete(&path).map_err(|e| e.to_string())
         };
@@ -589,6 +611,18 @@ pub fn delete_from(
 
     trees.write().forget(&gone);
     Ok(report)
+}
+
+/// Its branch is freed first, and taken back when the folder does not move.
+fn trash_worktree(
+    path: &Path,
+    trash: impl FnOnce(&Path) -> std::result::Result<(), String>,
+) -> std::result::Result<(), String> {
+    let detached = worktrees::detach(path).map_err(|e| e.to_string())?;
+    trash(path).map_err(|error| match detached.attach() {
+        Ok(()) => error,
+        Err(e) => format!("{error}. {e}"),
+    })
 }
 
 /// Calls `removed` after each file it unlinks.
@@ -710,6 +744,7 @@ fn unlock(path: &Path) -> std::result::Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builds::worktrees::fixture::{Home, sh};
     use crate::tree::ROOT;
 
     fn scanned(root: &Path) -> SharedTrees {
@@ -956,5 +991,79 @@ mod tests {
         assert_eq!(report.deleted, vec![free]);
         assert!(report.failed[0].error.starts_with("sleep is using"));
         assert!(root.join("used/a").exists());
+    }
+
+    /// The home's one worktree, listed the way `build_files` lists it.
+    fn listed_worktree(home: &Home) -> (SharedTrees, u32) {
+        let worktree = home.listed().remove(0);
+        let trees = scanned(&home.path);
+        let id = id_of(&trees, "task");
+        let mut guard = trees.write();
+        let tree = guard.get_mut(1).unwrap();
+        tree.suggested.insert(id);
+        tree.worktrees.insert(id, worktree.listed);
+        drop(guard);
+        (trees, id)
+    }
+
+    #[test]
+    fn given_a_worktree_changed_since_listing_when_deleting_then_refused_and_kept() {
+        let home = Home::new();
+        let (trees, id) = listed_worktree(&home);
+        home.put("Cargo.toml", "edited");
+        let report = delete_from(&trees, 1, &[id], true, &DeleteProgress::default()).unwrap();
+        assert!(report.deleted.is_empty());
+        assert!(
+            report.failed[0]
+                .error
+                .contains("changes since it was listed")
+        );
+        assert!(home.worktree.join("Cargo.toml").exists());
+    }
+
+    #[test]
+    fn given_a_new_ignored_file_since_listing_when_deleting_then_refused_and_kept() {
+        let home = Home::new();
+        home.put(".env", "KEY=1");
+        let (trees, id) = listed_worktree(&home);
+        home.put("notes.log", "x");
+        let report = delete_from(&trees, 1, &[id], true, &DeleteProgress::default()).unwrap();
+        assert!(report.deleted.is_empty());
+        assert!(report.failed[0].error.contains("now holds notes.log,"));
+        assert!(home.worktree.join("notes.log").exists());
+    }
+
+    #[test]
+    fn given_a_worktree_when_deleted_permanently_then_branch_stays_and_registration_goes() {
+        let home = Home::new();
+        home.put(".env", "KEY=1");
+        let (trees, id) = listed_worktree(&home);
+        let report = delete_from(&trees, 1, &[id], true, &DeleteProgress::default()).unwrap();
+        assert_eq!(report.deleted, [id]);
+        assert!(!home.worktree.exists());
+        assert!(!home.repo.join(".git/worktrees/task").exists());
+        sh(&home.repo, &["switch", "-q", "task"]);
+    }
+
+    #[test]
+    fn given_a_worktree_moved_away_when_put_back_then_it_works_and_its_branch_was_free() {
+        let home = Home::new();
+        let away = home.path.join("away");
+        trash_worktree(&home.worktree, |path| {
+            std::fs::rename(path, &away).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        sh(&home.repo, &["switch", "-q", "task"]);
+        sh(&home.repo, &["switch", "-q", "main"]);
+        std::fs::rename(&away, &home.worktree).unwrap();
+        sh(&home.worktree, &["switch", "-q", "task"]);
+    }
+
+    #[test]
+    fn given_a_worktree_that_will_not_move_when_trashing_then_it_keeps_its_branch() {
+        let home = Home::new();
+        let error = trash_worktree(&home.worktree, |_| Err("no Trash here".to_owned()));
+        assert_eq!(error, Err("no Trash here".to_owned()));
+        assert_eq!(sh(&home.worktree, &["branch", "--show-current"]), "task");
     }
 }

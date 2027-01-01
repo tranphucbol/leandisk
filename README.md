@@ -42,7 +42,7 @@ it gives back: hard links count once, and so do the blocks that copies share on 
 
 - Rings, a treemap or a list of any disk or folder, with the same colour for a folder in each
 - The largest files anywhere in the scan, and search by name or by type, such as `.mp4`
-- [Build files](#build-files): `node_modules`, `target`, caches and Docker leftovers you can get back
+- [Build files](#build-files): `node_modules`, `target`, unused Git worktrees, caches and Docker leftovers
 - A basket to collect in and review, then one delete for everything in it
 - Earlier scans kept until you quit, so going back to one needs no new scan
 - Free space in the menu bar, with a warning when the disk runs low
@@ -61,6 +61,10 @@ Press ⌘5 after a scan to see what your tools made and can make again.
 A project's folder is listed only when Git ignores it, tracks nothing in it, and the project still
 has what it takes to rebuild it, such as a lockfile. Projects you used in the last 30 days are kept
 apart, and a folder a running program uses can't be deleted. Nothing is selected for you.
+
+Git worktrees you haven't used for a week are listed too, when everything in them is committed. Their
+branches and commits stay in the repository. A worktree that holds files Git doesn't have, such as
+`.env`, names them and is added one at a time.
 
 Docker's unused images, containers, volumes and build cache are removed through Docker itself. That
 is permanent, because Docker has no Trash.
