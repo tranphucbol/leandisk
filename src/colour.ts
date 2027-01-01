@@ -34,8 +34,10 @@ export function readPalette(_theme: string): Palette {
   };
 }
 
+/** Reads `#fff` as well as `#ffffff`: the build shortens the theme's colours where it can. */
 function rgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1, 7), 16);
+  const digits = hex.length < 7 ? hex.slice(1, 4).replace(/./g, "$&$&") : hex.slice(1, 7);
+  const n = parseInt(digits, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
